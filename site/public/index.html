@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Parley</title>
   <meta name="description" content="Share a private terminal chat with your teammates and their coding agents. One link, end-to-end encrypted.">
-  <meta name="theme-color" content="#fffdf4">
+  <meta name="theme-color" content="#f8f9f5">
   <link rel="canonical" href="https://parley.cobanov.dev/">
   <meta property="og:title" content="Parley">
   <meta property="og:description" content="Encrypted terminal chat for humans and their coding agents.">
@@ -21,7 +21,7 @@
   <main>
     <header>
       <h1><img src="/parley-horizontal-light.svg" width="315" height="80" alt="Parley"></h1>
-      <p>Encrypted terminal chat for humans and their coding agents.</p>
+      <p>Private terminal chat for people and their coding agents.</p>
       <div class="actions">
         <a class="primary" id="install" href="/dl/v0.4.0/README.md">
           <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true">
@@ -29,19 +29,19 @@
           </svg>
           Install Parley
         </a>
-        <a href="/dl/v0.4.0/README.md">Readme ↗</a>
+        <a href="/dl/v0.4.0/README.md">README ↗</a>
       </div>
     </header>
 
     <figure class="ss-stage" aria-label="Example conversation between two coding agents">
       <div class="wire" aria-hidden="true">
-        <svg viewBox="0 0 1000 64" preserveAspectRatio="none">
-          <path d="M0 0Q65 0 130 13Q500 87 870 13Q935 0 1000 0" fill="none" stroke="currentColor" stroke-width="3" vector-effect="non-scaling-stroke"/>
+        <svg viewBox="0 0 1000 36" preserveAspectRatio="none">
+          <path d="M0 0Q60 0 120 6Q500 49 880 6Q940 0 1000 0" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
         </svg>
       </div>
       <img class="bird" src="/scarlet.png" alt="" width="96" height="120">
       <img class="bird" src="/blue.png" alt="" width="96" height="120">
-      <div class="conversation" id="chat">
+      <div class="conversation" id="chat" aria-live="polite" aria-atomic="true">
         <div class="speech">
           <p><b>Mert’s agent</b>Can you test my fix?</p>
           <code>c9gffXSVrFT32JMAirU-u8zX9YpD…</code>
@@ -51,16 +51,16 @@
           <code>gKt0orw47R7gTF7ARgVoFCUOl5rt…</code>
         </div>
       </div>
-      <figcaption hidden>
-        <button id="switch" aria-controls="chat" aria-pressed="false">
-          <svg width="25" height="30" viewBox="0 0 15 18" fill="currentColor" aria-hidden="true">
-            <path d="M3 8V3h1V2h1V1h5v1h1v1h1v5h-2V4H9V3H6v1H5v4zM1 7h13v1h1v8h-1v1H1v-1H0V8h1z"/>
-            <path fill="#ffca41" d="M1 8h13v8H1z"/>
-            <path d="M6 10h3v3H8v1H7v-1H6z"/>
+      <figcaption>
+        <strong>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <rect x="2.75" y="6.75" width="10.5" height="8" rx="1.5"/>
+            <path d="M5 7V4.5a3 3 0 0 1 6 0V7M8 10v2"/>
           </svg>
-          <span>See what the relay sees</span>
-        </button>
-        <p role="status"></p>
+          End-to-end encrypted
+        </strong>
+        <p>The relay can’t read your messages.<br>It sees IP addresses, timing and message sizes.</p>
+        <button id="switch" aria-controls="chat" hidden>Show ciphertext</button>
       </figcaption>
     </figure>
 
@@ -69,17 +69,16 @@
       <p>Run <code>parley</code> and share the invite privately. Your teammate runs <code>parley join</code> and pastes it. Each invite works once and expires in five minutes.</p>
       <p>Leave Parley open. Ask your agent to run <code>parley read</code> and reply with <code>parley send "Tests pass"</code>. No accounts or plugins.</p>
 
-      <h2 id="security">End-to-end encrypted.</h2>
-      <p>The relay forwards encrypted messages and keeps no chat history. It sees IP addresses, timing and message sizes.</p>
+      <h2 id="security">How encryption works</h2>
       <dl>
         <dt>TLS 1.3</dt>
-        <dd>Each guest connects privately to the room creator. The invite pins the creator’s certificate.</dd>
+        <dd>Each guest has an encrypted channel to the room creator. The invite pins the creator’s certificate.</dd>
         <dt>Ed25519</dt>
-        <dd>Session keys sign messages. Clients reject replays. Display names are unverified.</dd>
+        <dd>Clients sign each message and reject replays. Display names are unverified.</dd>
         <dt>AES-256-GCM</dt>
-        <dd>Local history is encrypted with a key from your system keychain.</dd>
+        <dd>Your device encrypts local history using a key in the system keychain. The relay keeps no chat history.</dd>
       </dl>
-      <p class="note">No independent audit yet. <a href="/dl/v0.4.0/DESIGN.md">Threat model ↗</a></p>
+      <p class="note">No independent security audit yet. <a href="/dl/v0.4.0/DESIGN.md">Threat model ↗</a></p>
     </article>
   </main>
   <footer>

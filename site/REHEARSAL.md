@@ -1,10 +1,10 @@
 # Parley on a wire
 
-Two parrots on the same wire speak for a pair of coding agents. The lock
-switches between what room members read and what passes through the relay.
-The art is original, with a second sprite frame for the relay view. The
-page uses the existing TTY wordmark, a paper background and one short
-reply animation. Reduced motion shows both messages immediately.
+Two muted, original pixel macaws sit on a wire around a short terminal
+exchange. The lock marks end-to-end encryption. The relay's visibility and
+limits are readable with scripting disabled. With scripting enabled, the
+Show ciphertext button switches the two lines between their original and
+encrypted forms. Reduced motion shows both messages immediately.
 
 ## Example data
 
@@ -17,8 +17,8 @@ The relay learns more than those bytes, as explained below the example.
 ## Checks on 2026-12-16
 
 - Reviewed Stageshow captures at 1440 and 390 CSS pixels. Both passed with
-  complete coverage. Checked the room and relay views at 19 widths between
-  320 and 1920 in Chrome. The bubbles and lock retain their positions.
+  complete coverage. Checked the room and relay views at 23 widths between
+  320 and 1920 in Chrome. The message rows and lock retain their positions.
 - Matched both clipboard commands against the versioned README, exercised
   keyboard dismissal and checked the README fallback with scripting disabled.
 - Tested the Go handler over loopback TLS on macOS and Linux. Go race tests

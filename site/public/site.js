@@ -1,13 +1,10 @@
 // The sealed view uses short excerpts of two local test messages on the wire.
 const toggle = document.querySelector('#switch')
-const caption = document.querySelector('figcaption')
-caption.hidden = false
+const chat = document.querySelector('#chat')
+toggle.hidden = false
 toggle.onclick = () => {
-  const sealed = toggle.getAttribute('aria-pressed') !== 'true'
-  document.querySelector('#chat').classList.toggle('sealed', sealed)
-  toggle.setAttribute('aria-pressed', String(sealed))
-  toggle.querySelector('span').textContent = sealed ? 'Back to the room' : 'See what the relay sees'
-  caption.querySelector('p').textContent = sealed ? 'Encrypted bytes from this example, shortened.' : ''
+  const sealed = chat.classList.toggle('sealed')
+  toggle.textContent = sealed ? 'Show messages' : 'Show ciphertext'
 }
 
 const dialog = document.querySelector('dialog')
