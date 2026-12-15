@@ -31,9 +31,7 @@ type model struct {
 }
 
 func (m *model) listen() tea.Cmd {
-	m.s.mu.Lock()
-	ch := m.s.changed
-	m.s.mu.Unlock()
+	_, ch := m.s.transcript()
 	return func() tea.Msg {
 		select {
 		case <-m.s.done:
@@ -120,108 +118,123 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		m.add(v.Content)
 	case tea.KeyPressMsg:
-		switch v.String() {
-		case "ctrl+c", "ctrl+d":
-			return m, tea.Quit
-		case "ctrl+n":
-			if m.s.hub != nil {
-				m.s.hub.invitation(true)
-				return m, m.show()
-			}
-		case "tab", "ctrl+i":
-			if !m.reveal.IsZero() {
-				m.reveal = time.Time{}
-				return m, nil
-			}
-			return m, m.show()
-		case "ctrl+y":
-			if !m.reveal.IsZero() {
-				m.reveal = time.Time{}
-				if runtime.GOOS == "darwin" {
-					// Explicit local keypress only. The fixed clipboard utility receives
-					// the invitation on stdin, never as a process argument.
-					link := m.shown.link()
-					return m, func() tea.Msg {
-						ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-						defer cancel()
-						cmd := exec.CommandContext(ctx, "/usr/bin/pbcopy")
-						cmd.Stdin = strings.NewReader(link)
-						return copied{cmd.Run()}
-					}
-				}
-				m.note = "Copy requested · requires OSC 52 · clear your clipboard"
-				return m, tea.SetClipboard(m.shown.link())
-			}
-		case "esc":
-			m.reveal = time.Time{}
-			m.note = ""
-			m.scroll = 0
-		case "up", "pgup":
-			if m.scroll == 0 {
-				m.s.mu.Lock()
-				m.anchor = len(m.s.events)
-				m.s.mu.Unlock()
-			}
-			if v.String() == "up" {
-				m.scroll++
-			} else {
-				m.scroll += max(1, m.h-6)
-			}
-		case "down":
-			m.scroll = max(0, m.scroll-1)
-		case "pgdown":
-			m.scroll = max(0, m.scroll-max(1, m.h-6))
-		case "end":
-			m.scroll = 0
-		case "ctrl+u":
-			if !m.sending {
-				m.input = ""
-			}
-		case "backspace":
-			if !m.sending {
-				it := graphemes.FromString(m.input)
-				n := 0
-				for it.Next() {
-					n = it.Start()
-				}
-				m.input = m.input[:n]
-			}
-		case "enter":
-			if m.sending {
-				return m, nil
-			}
-			m.reveal = time.Time{}
-			text := strings.TrimSpace(m.input)
-			switch text {
-			case "":
-				return m, nil
-			case "/quit":
-				return m, tea.Quit
-			case "/export":
-				m.input = ""
-				m.scroll = 0
-				m.s.mu.Lock()
-				events := m.s.events
-				m.s.mu.Unlock()
-				id := m.s.c.inv.id
-				path := "room-" + id[:8] + "-" + time.Now().Format("20060102-150405") + ".md"
-				if err := writePrivate(path, markdown(id, events)); err != nil {
-					m.note = "Could not create Markdown file"
-				} else {
-					m.note = "Plaintext saved · " + path
-				}
-			default:
-				m.sending = true
-				m.note = "Sending…"
-				return m, func() tea.Msg { return sent{m.s.submit(context.Background(), text, false)} }
-			}
-		default:
-			if v.Text != "" {
-				m.add(v.Text)
-			}
-		}
+		return m, m.handleKey(v)
 	}
 	return m, nil
+}
+
+func (m *model) handleKey(key tea.KeyPressMsg) tea.Cmd {
+	switch key.String() {
+	case "ctrl+c", "ctrl+d":
+		return tea.Quit
+	case "ctrl+n":
+		if m.s.hub != nil {
+			m.s.hub.invitation(true)
+			return m.show()
+		}
+	case "tab", "ctrl+i":
+		if m.reveal.IsZero() {
+			return m.show()
+		}
+		m.reveal = time.Time{}
+	case "ctrl+y":
+		return m.copyInvitation()
+	case "esc":
+		m.reveal = time.Time{}
+		m.note = ""
+		m.scroll = 0
+	case "up", "pgup":
+		if m.scroll == 0 {
+			events, _ := m.s.transcript()
+			m.anchor = len(events)
+		}
+		if key.String() == "up" {
+			m.scroll++
+		} else {
+			m.scroll += max(1, m.h-6)
+		}
+	case "down":
+		m.scroll = max(0, m.scroll-1)
+	case "pgdown":
+		m.scroll = max(0, m.scroll-max(1, m.h-6))
+	case "end":
+		m.scroll = 0
+	case "ctrl+u":
+		if !m.sending {
+			m.input = ""
+		}
+	case "backspace":
+		if !m.sending {
+			m.input = dropLastGrapheme(m.input)
+		}
+	case "enter":
+		return m.submitInput()
+	default:
+		if key.Text != "" {
+			m.add(key.Text)
+		}
+	}
+	return nil
+}
+
+func dropLastGrapheme(text string) string {
+	it := graphemes.FromString(text)
+	last := 0
+	for it.Next() {
+		last = it.Start()
+	}
+	return text[:last]
+}
+
+func (m *model) copyInvitation() tea.Cmd {
+	if m.reveal.IsZero() {
+		return nil
+	}
+	m.reveal = time.Time{}
+	link := m.shown.link()
+	if runtime.GOOS != "darwin" {
+		m.note = "Copy requested · requires OSC 52 · clear your clipboard"
+		return tea.SetClipboard(link)
+	}
+
+	// Pass the invitation on stdin so it never appears in process arguments.
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "/usr/bin/pbcopy")
+		cmd.Stdin = strings.NewReader(link)
+		return copied{cmd.Run()}
+	}
+}
+
+func (m *model) submitInput() tea.Cmd {
+	if m.sending {
+		return nil
+	}
+	m.reveal = time.Time{}
+	text := strings.TrimSpace(m.input)
+	switch text {
+	case "":
+		return nil
+	case "/quit":
+		return tea.Quit
+	case "/export":
+		m.input = ""
+		m.scroll = 0
+		events, _ := m.s.transcript()
+		id := m.s.c.inv.id
+		path := "room-" + id[:8] + "-" + time.Now().Format("20060102-150405") + ".md"
+		if err := writePrivate(path, markdown(id, events)); err != nil {
+			m.note = "Could not create Markdown file"
+		} else {
+			m.note = "Plaintext saved · " + path
+		}
+		return nil
+	default:
+		m.sending = true
+		m.note = "Sending…"
+		return func() tea.Msg { return sent{m.s.submit(context.Background(), text, false)} }
+	}
 }
 
 var palette = [][2][2]string{
