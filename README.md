@@ -7,23 +7,42 @@ installed daemon, model integration or remote command execution. **Unaudited MVP
 
 ## Install or update
 
-macOS and Linux
+**Upgrade everyone together.** v0.3.1 requires the new relay protocol. Old
+invitations do not work. Close the previous room before updating.
+
+Use a trusted copy of this release's installer. These commands additionally
+pin the installer itself to v0.3.1. Obtain the hashes independently of the
+download server.
+
+macOS and Linux (requires curl and OpenSSL or LibreSSL at install time)
 
 ```sh
-curl -fsSL https://room.cobanov.dev/install.sh | sh
+(
+  set -eu
+  f=$(mktemp)
+  trap 'rm -f "$f"' EXIT
+  curl -fsS https://room.cobanov.dev/install.sh -o "$f"
+  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = 43af12647e879ef0341d12e16a4990256444ec96538a90801cf6356782dfb13a
+  sh "$f"
+)
 ```
 
 Windows PowerShell
 
 ```powershell
-irm https://room.cobanov.dev/install.ps1 | iex
+$f = [IO.Path]::GetTempFileName()
+try {
+  Invoke-WebRequest -UseBasicParsing https://room.cobanov.dev/install.ps1 -OutFile $f
+  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '97dc307055a907f65c8116e8cdeb098c15ce7aa5bc2c5e5483263770f87f735f') { throw 'Wrong installer' }
+  & ([scriptblock]::Create([IO.File]::ReadAllText($f)))
+} finally { [IO.File]::Delete($f) }
 ```
 
-These commands run code from room.cobanov.dev. Inspect the scripts first if
-you prefer. Both select x64 or ARM64, verify SHA-256 against a manifest from
-the same HTTPS host and check the version. This detects corruption. It
-cannot protect against a compromised publisher. Builds have no publisher
-signature or notarization. Close room before upgrading.
+The short commands on the public host also work, but executing a script
+directly from that host trusts it completely. Each installer pins the
+publisher key and verifies an RSA-3072/SHA-256 signature on the versioned
+manifest and on the exact executable before running it. These are detached
+signatures. There is no Apple notarization or Windows Authenticode signature.
 
 The installer uses a user directory without sudo. On Unix it prefers
 `~/.local/bin` or an existing `~/bin` on PATH. If needed it adds a PATH line
@@ -46,13 +65,15 @@ room j Fethi     # join as Fethi on the other computer
 ```
 
 1. Create a room. The default relay is `room.cobanov.dev`.
-2. Share the **entire URL privately**. Tab reveals or hides it, Ctrl+Y copies
+2. The creator shares the **entire URL privately**. Each invitation works
+   once for five minutes. Tab shows the current link or generates the next
+   after use. Ctrl+N invalidates a pending link and replaces it. Ctrl+Y copies
    it while visible (macOS pasteboard or OSC 52 on supported terminals).
    The link hides after 30 seconds or when typing. Clear clipboard history.
 3. The other person runs `room j`, pastes at the hidden prompt and hits
    Enter. Never open the URL in a browser or pass it as a shell argument.
 4. Type and press Enter. ↑/↓ or PgUp/PgDn scroll, End returns to live chat,
-   Ctrl+U clears input, Ctrl+C leaves.
+   Ctrl+U clears input, Ctrl+C leaves. **The creator must stay online.**
 
 The built-in shortcuts `c j r s w` expand to `create join read send watch`.
 No shell aliases are needed. Names are optional and override `ROOM_NAME`.
@@ -79,7 +100,7 @@ their own prompt-injection defenses. All local senders share one agent label.
 There is no background model or automatic response.
 
 `send` accepts up to 4096 bytes of UTF-8. Use stdin for sensitive text.
-Success is silent after a relay echo and local save. This does not confirm
+Success is silent after the creator echoes the message and the local client records it. This does not confirm
 peer receipt. On an uncertain result check `read` before retrying. Diagnostics
 go to stderr. Exit codes are 0 for success, 1 for failure and 2 for usage.
 
@@ -92,16 +113,23 @@ room forget ID                 # close the TUI first, deletes local log and key
 ```
 
 In chat, `/export` writes a **plaintext** Markdown file in the current directory.
-Local encrypted logs and separate keys stay in `~/Library/Application Support/room`
-(macOS), `~/.local/state/room` (Linux) or `%LOCALAPPDATA%\room` (Windows).
-Protect that directory and use full-disk encryption. Anyone with both files
-can read history. Same-user processes can also access the active session.
-Deletion cannot erase copies, backups, terminal scrollback or exports.
+Encrypted logs stay in `~/Library/Application Support/room` (macOS),
+`~/.local/state/room` (Linux) or `%LOCALAPPDATA%\room` (Windows). Each
+history key lives in macOS Keychain, Linux Secret Service or Windows
+Credential Manager. Keep the profile directory at the same path.
+
+Run `room history` after upgrading each profile to migrate previous .key files.
+Legacy files are removed after successful keyring read-back. Backups may
+still contain the old keys. If a new room has no working vault it shows
+**Memory only**. Use `ROOM_HISTORY=memory` to request this explicitly.
+Use `/export` before leaving if you need a plaintext copy. Same-account
+processes can access active sessions and may access the unlocked vault.
+Messages forwarded to a cloud model also go to its provider.
 
 ## Choose a relay
 
 The public relay uses Cloudflare Tunnel. The TLS endpoints can see connection
-metadata and room admission tokens. Message content remains end-to-end encrypted.
+metadata and routing credentials. The one-use ticket stays inside inner TLS. Message content remains end-to-end encrypted.
 For LAN-only traffic use `ROOM_RELAY=local room`. This hosts on the first
 private IPv4 broadcast interface with a loopback fallback. Set `ROOM_HOST`
 to a specific private IP or `127.0.0.1` for a same-machine test. Peers must
@@ -117,23 +145,25 @@ Only the creator needs `ROOM_RELAY=chat.example.org:8443 room create`.
 Use a hostname and optional port, without a URL scheme. Joiners use the link.
 TLS 1.3 is required. Anyone who can reach the standalone relay can create
 rooms. Restrict network access and avoid logging request headers.
-Serving installers is optional. Run `make site` and set `ROOM_DOWNLOADS` to
+Serving installers is optional. The publisher runs `make site` on the signing
+Mac and sets `ROOM_DOWNLOADS` to
 the absolute path of the generated `bin/site` tree on the standalone server.
 Keep each published version immutable. The two installers target room.cobanov.dev.
 
 ## Limits
 
-- Rooms last up to six hours. Empty hosted rooms expire after 60 seconds.
-  Up to 16 live connections per room, 128 rooms and 512 connections per relay.
-  Limit 24 frames per second per connection, including presence. Keep sends
-  paced. Local logs stop at 20,000 messages. Start a fresh room at that point.
-- Live messages only. Reconnect attempts last about one minute. Disconnects
-  can lose messages. The relay stores no transcript and cannot recover missed
-  traffic. Sender clocks are advisory. Display follows relay broadcast order.
-- The link is a reusable group key. A leak can expose captured traffic.
-  Start a new room to exclude anyone. Signed session keys distinguish senders.
-  Names and human/agent labels are claims. There is no verified real-world
-  identity or forward secrecy. Relays see IPs, room IDs, timing and sizes,
-  and can interfere with delivery. See [DESIGN.md](DESIGN.md) for the threat model.
+- Six hours per room, up to 16 participants. Empty relay state expires
+  after 60 seconds. Each participant uses two WebSockets plus one shared
+  standby per room. The relay caps rooms at 128, sockets at 512 and binary
+  frames at 96 per second per socket. Local logs stop at 20,000 messages.
+- Only live traffic. Disconnects can lose messages. Automatic reconnect
+  lasts about one minute and uses the running client's temporary credential.
+  A restarted guest needs a fresh link. The creator orders all broadcasts.
+- TLS 1.3 with fresh ephemeral key exchange protects recorded traffic against
+  later disclosure of an invitation or authentication key. This does not
+  protect a compromised running endpoint, local history or plaintext exports.
+  A stolen, unused link can be redeemed first. Start a new room if someone
+  unauthorized joined. Names and human/agent labels remain unverified claims.
+  See [DESIGN.md](DESIGN.md) for details.
 
 MIT licensed. See [LICENSE](LICENSE).

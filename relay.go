@@ -18,16 +18,20 @@ import (
 
 const lifetime = 6 * time.Hour
 
+// Each pair is one byte stream between a guest and the creator. The relay
+// does not terminate the inner TLS connection or see the redemption ticket.
 type peer struct {
-	out  chan []byte
-	stop context.CancelFunc
+	host   bool
+	stop   context.CancelFunc
+	paired chan *peer
+	conn   *websocket.Conn
 }
 
 type channel struct {
-	token   string
-	members map[*peer]bool
-	idle    *time.Timer
-	ttl     *time.Timer
+	token, owner string
+	members      map[*peer]bool
+	waiting      []*peer
+	idle, ttl    *time.Timer
 }
 
 type relay struct {
@@ -55,22 +59,33 @@ func (r *relay) expire(id string, ch *channel, emptyOnly bool) {
 	}
 }
 
-func (r *relay) admit(id, token string, create bool, p *peer) *channel {
+func equal(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+
+func (r *relay) admit(id, token, owner string, create bool, p *peer) *channel {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	ch := r.rooms[id]
 	if r.single != "" && r.single != id {
 		return nil
 	}
+	ch := r.rooms[id]
 	if create {
-		if ch != nil || len(r.rooms) >= 128 {
+		if !p.host || ch != nil || len(r.rooms) >= 128 {
 			return nil
 		}
-		ch = &channel{token: token, members: map[*peer]bool{}}
+		ch = &channel{token: token, owner: owner, members: map[*peer]bool{}}
 		r.rooms[id] = ch
 		ch.ttl = time.AfterFunc(lifetime, func() { r.expire(id, ch, false) })
 	}
-	if ch == nil || subtle.ConstantTimeCompare([]byte(token), []byte(ch.token)) != 1 || len(ch.members) >= 16 {
+	if ch == nil || !equal(token, ch.token) || p.host && !equal(owner, ch.owner) {
+		return nil
+	}
+	n := 0
+	for m := range ch.members {
+		if m.host == p.host {
+			n++
+		}
+	}
+	if n >= 16 && (!p.host || n >= 17) {
 		return nil
 	}
 	if ch.idle != nil {
@@ -84,15 +99,35 @@ func (r *relay) leave(id string, ch *channel, p *peer) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(ch.members, p)
+	for idx, m := range ch.waiting {
+		if m == p {
+			ch.waiting = append(ch.waiting[:idx], ch.waiting[idx+1:]...)
+			break
+		}
+	}
 	if len(ch.members) == 0 && r.rooms[id] == ch {
 		ch.idle = time.AfterFunc(r.grace, func() { r.expire(id, ch, true) })
 	}
 }
 
+func (r *relay) pair(ch *channel, p *peer) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for idx, m := range ch.waiting {
+		if p.host != m.host {
+			ch.waiting = append(ch.waiting[:idx], ch.waiting[idx+1:]...)
+			p.paired <- m
+			m.paired <- p
+			return
+		}
+	}
+	ch.waiting = append(ch.waiting, p)
+}
+
 func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	id := strings.TrimPrefix(req.URL.Path, "/r/")
-	token := req.Header.Get("Room-Access")
-	if !strings.HasPrefix(req.URL.Path, "/r/") || !validID(id) || !validKey(token) || req.Header.Get("Origin") != "" || !strings.EqualFold(req.Header.Get("Upgrade"), "websocket") {
+	token, owner := req.Header.Get("Room-Access"), req.Header.Get("Room-Owner")
+	if req.Header.Get("Room-Version") != "2" || !strings.HasPrefix(req.URL.Path, "/r/") || !validID(id) || !validKey(token) || (owner != "" && !validKey(owner)) || req.Header.Get("Origin") != "" || !strings.EqualFold(req.Header.Get("Upgrade"), "websocket") {
 		http.NotFound(w, req)
 		return
 	}
@@ -105,8 +140,8 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	ctx, stop := context.WithCancel(req.Context())
 	defer stop()
-	p := &peer{make(chan []byte, 64), stop}
-	ch := r.admit(id, token, req.Header.Get("Room-Create") == "1", p)
+	p := &peer{host: owner != "", stop: stop, paired: make(chan *peer, 1)}
+	ch := r.admit(id, token, owner, req.Header.Get("Room-Create") == "1", p)
 	if ch == nil {
 		w.WriteHeader(403)
 		return
@@ -117,50 +152,84 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	defer c.CloseNow()
+	p.conn = c
 	c.SetReadLimit(maxFrame)
+	// A host waits with an empty stream. Each side has one reader.
+	if p.host {
+		if err = c.Write(ctx, websocket.MessageBinary, []byte("ready")); err != nil {
+			return
+		}
+	}
+	// Start reading before pairing so a closed creator cannot leave a
+	// phantom standby connection behind.
+	frames := make(chan []byte, 1)
+	eof := make(chan struct{})
 	go func() {
-		defer stop()
+		// The last encrypted record (including an admission refusal) must
+		// be forwarded before canceling the other direction on EOF.
+		defer close(eof)
+		defer close(frames)
 		for {
+			timeout, cancel := context.WithTimeout(ctx, 55*time.Second)
+			typ, b, err := c.Read(timeout)
+			cancel()
+			if err != nil || typ != websocket.MessageBinary || len(b) == 0 {
+				return
+			}
 			select {
+			case frames <- b:
 			case <-ctx.Done():
 				return
-			case b := <-p.out:
-				timeout, cancel := context.WithTimeout(ctx, 4*time.Second)
-				err := c.Write(timeout, websocket.MessageBinary, b)
-				cancel()
-				if err != nil {
-					return
-				}
 			}
 		}
 	}()
+	r.pair(ch, p)
+	var other *peer
+	wait := 8 * time.Second
+	if p.host {
+		wait = 35 * time.Second
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case <-eof:
+		return
+	case <-time.After(wait):
+		return
+	case other = <-p.paired:
+	}
+	defer other.stop()
+	if !p.host {
+		if err = other.conn.Write(ctx, websocket.MessageBinary, []byte("paired")); err != nil {
+			return
+		}
+	}
 	start := time.Now()
 	n := 0
 	for {
-		timeout, cancel := context.WithTimeout(ctx, 50*time.Second)
-		typ, b, err := c.Read(timeout)
-		cancel()
-		if err != nil || typ != websocket.MessageBinary || len(b) < 28 {
+		var b []byte
+		select {
+		case <-ctx.Done():
 			return
+		case b = <-frames:
+			if b == nil {
+				return
+			}
 		}
 		if time.Since(start) >= time.Second {
 			start = time.Now()
 			n = 0
 		}
 		n++
-		if n > 24 {
+		if n > 96 {
 			return
 		}
-		// A single enqueue order, including echoes. No network I/O under lock.
-		r.mu.Lock()
-		for m := range ch.members {
-			select {
-			case m.out <- b:
-			default:
-				m.stop()
-			}
+		timeout, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err = other.conn.Write(timeout, websocket.MessageBinary, b)
+		cancel()
+		if err != nil {
+			return
 		}
-		r.mu.Unlock()
 	}
 }
 

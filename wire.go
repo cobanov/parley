@@ -4,9 +4,9 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ed25519"
-	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -21,7 +21,7 @@ import (
 
 const maxText = 4096
 const maxFrame = 32 << 10
-const domain = "room/v1/"
+const domain = "room/v2/"
 
 var b64 = base64.RawURLEncoding.Strict()
 var badInvite = errors.New("invalid invitation")
@@ -29,14 +29,19 @@ var badFrame = errors.New("invalid frame")
 var validHost = regexp.MustCompile(`^[A-Za-z0-9.:\[\]-]+$`).MatchString
 var validID = regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString
 var validName = regexp.MustCompile(`^[\pL\pN][\pL\pN._-]{0,15}$`).MatchString
-var linkPattern = regexp.MustCompile(`(?i)/r/[a-f0-9]{32}#[a-z0-9_-]{43}(\.[a-z0-9_-]{43})?`)
+var linkPattern = regexp.MustCompile(`(?i)/r/[a-f0-9]{32}#(?:v2\.)?[a-z0-9_-]{43}(\.[a-z0-9_-]{43}){0,2}`)
 
 func random(n int) []byte { b := make([]byte, n); rand.Read(b); return b }
 
-type invite struct{ host, id, secret, pin string }
+// owner exists only in the creating process. The fragment carries a
+// single-use ticket and a pin, never a key for recorded traffic.
+type invite struct {
+	host, id, secret, pin, identity string
+	owner                           *tls.Certificate
+}
 
 func (i invite) link() string {
-	s := "https://" + i.host + "/r/" + i.id + "#" + i.secret
+	s := "https://" + i.host + "/r/" + i.id + "#v2." + i.secret + "." + i.identity
 	if i.pin != "" {
 		s += "." + i.pin
 	}
@@ -51,9 +56,15 @@ func parseInvite(s string) (invite, error) {
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" || !strings.HasPrefix(u.Path, "/r/") {
 		return invite{}, badInvite
 	}
-	key, pin, _ := strings.Cut(u.Fragment, ".")
-	i := invite{u.Host, u.Path[3:], key, pin}
-	if !validHost(i.host) || !validID(i.id) || !validKey(key) || i.id != roomID(key) || (pin != "" && !validKey(pin)) || i.link() != s {
+	f := strings.Split(u.Fragment, ".")
+	if (len(f) != 3 && len(f) != 4) || f[0] != "v2" {
+		return invite{}, badInvite
+	}
+	i := invite{host: u.Host, id: u.Path[3:], secret: f[1], identity: f[2]}
+	if len(f) == 4 {
+		i.pin = f[3]
+	}
+	if !validHost(i.host) || !validID(i.id) || !validKey(i.secret) || !validKey(i.identity) || i.id != roomID(i.identity) || (i.pin != "" && !validKey(i.pin)) || i.link() != s {
 		return invite{}, badInvite
 	}
 	return i, nil
@@ -64,14 +75,7 @@ func validKey(s string) bool {
 	return len(s) == 43 && e == nil && len(b) == 32
 }
 
-func (i invite) derive(label string) []byte {
-	raw, _ := b64.DecodeString(i.secret)
-	key, err := hkdf.Key(sha256.New, raw, []byte(i.id), domain+label, 32)
-	if err != nil {
-		panic(err)
-	}
-	return key
-}
+func (i invite) access() string { return digest([]byte(domain + "admit/" + i.identity)) }
 
 func aead(key []byte) cipher.AEAD {
 	block, err := aes.NewCipher(key)
@@ -135,21 +139,22 @@ func (e event) valid() bool {
 
 type codec struct {
 	inv       invite
-	box       cipher.AEAD
+	cert      tls.Certificate
 	priv      ed25519.PrivateKey
 	key, name string
 	seq       uint64
 }
 
 func newCodec(i invite, name string) *codec {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	cert, _, err := ephemeral()
 	if err != nil {
 		panic(err)
 	}
-	return &codec{i, aead(i.derive("content")), priv, b64.EncodeToString(pub), name, 0}
+	priv := cert.PrivateKey.(ed25519.PrivateKey)
+	return &codec{i, cert, priv, b64.EncodeToString(priv.Public().(ed25519.PublicKey)), name, 0}
 }
 
-func (c *codec) seal(kind, text string, agent bool) ([]byte, uint64, error) {
+func (c *codec) sign(kind, text string, agent bool) ([]byte, uint64, error) {
 	c.seq++
 	e := event{c.key, c.name, agent, c.seq, time.Now().UTC(), kind, c.inv.safe(text)}
 	if !e.valid() {
@@ -158,14 +163,14 @@ func (c *codec) seal(kind, text string, agent bool) ([]byte, uint64, error) {
 	raw, _ := json.Marshal(e)
 	aad := []byte(domain + c.inv.id)
 	sig := ed25519.Sign(c.priv, append(aad, raw...))
-	return c.box.Seal(nil, nil, append(sig, raw...), aad), e.Seq, nil
+	return append(sig, raw...), e.Seq, nil
 }
 
-func (c *codec) open(data []byte) (event, error) {
+func (c *codec) verify(b []byte) (event, error) {
 	aad := []byte(domain + c.inv.id)
-	b, err := c.box.Open(nil, nil, data, aad)
+
 	const n = ed25519.SignatureSize
-	if err != nil || len(b) <= n {
+	if len(b) <= n {
 		return event{}, badFrame
 	}
 	var e event
@@ -180,15 +185,20 @@ func (c *codec) open(data []byte) (event, error) {
 	return e, nil
 }
 
-// Bind the history namespace to the capability. A different secret cannot
-// select an existing room's local log by copying its public path.
-func roomID(secret string) string {
-	d := sha256.Sum256([]byte(domain + "id/" + secret))
+// Only the same pinned creator may select a previous journal.
+func roomID(identity string) string {
+	d := sha256.Sum256([]byte(domain + "id/" + identity))
 	return hex.EncodeToString(d[:16])
 }
 
 func newInvite(host, pin string) (invite, error) {
-	secret := b64.EncodeToString(random(32))
-	i := invite{host, roomID(secret), secret, pin}
-	return parseInvite(i.link())
+	cert, identity, err := ephemeral()
+	if err != nil {
+		return invite{}, err
+	}
+	i := invite{host: host, id: roomID(identity), secret: b64.EncodeToString(random(32)), pin: pin, identity: identity, owner: &cert}
+	if _, err = parseInvite(i.link()); err != nil {
+		return invite{}, err
+	}
+	return i, nil
 }

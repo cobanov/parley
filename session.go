@@ -3,11 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"net/http"
 	"sync"
 	"time"
-
-	"github.com/coder/websocket"
 )
 
 type participant struct {
@@ -24,6 +21,7 @@ type request struct {
 
 type session struct {
 	c    *codec
+	hub  *coordinator
 	log  *journal
 	send chan request
 	done chan struct{}
@@ -60,42 +58,41 @@ func openRoom(ctx context.Context, dir string, i invite, name string, create boo
 	if !validName(name) {
 		return nil, errors.New("ROOM_NAME must be 1–16 letters, digits, dots, dashes or underscores, starting with a letter or digit")
 	}
+	if !create {
+		i.owner = nil
+	}
 	s := &session{c: newCodec(i, name), send: make(chan request), done: make(chan struct{}), high: map[string]uint64{}, changed: make(chan struct{})}
-	conn, err := s.dial(ctx, create)
+	ctx, stop := context.WithTimeout(ctx, lifetime)
+	if create {
+		if i.owner == nil {
+			stop()
+			return nil, badInvite
+		}
+		s.hub = newCoordinator(s.c)
+		ws, err := s.hub.standby(ctx, true)
+		if err != nil {
+			stop()
+			return nil, err
+		}
+		go s.hub.listen(ctx, ws)
+	}
+	conn, err := s.dial(ctx, true)
 	if err != nil {
+		stop()
 		return nil, err
 	}
 	s.log, s.events, err = history(dir, i.id, true)
 	if err != nil {
 		conn.CloseNow()
+		stop()
 		return nil, err
 	}
 	for _, e := range s.events {
 		s.high[e.Key] = max(s.high[e.Key], e.Seq)
 	}
 	s.state("Connected")
-	go s.run(ctx, conn)
+	go func() { defer stop(); s.run(ctx, conn) }()
 	return s, nil
-}
-
-func (s *session) dial(ctx context.Context, create bool) (*websocket.Conn, error) {
-	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
-	defer cancel()
-	i := s.c.inv
-	h := http.Header{}
-	h.Set("Room-Access", b64.EncodeToString(i.derive("admit")))
-	if create {
-		h.Set("Room-Create", "1")
-	}
-	conn, res, err := websocket.Dial(ctx, "wss://"+i.host+"/r/"+i.id, &websocket.DialOptions{HTTPClient: client(i.pin), HTTPHeader: h})
-	if err != nil {
-		if res != nil && res.StatusCode == 403 {
-			return nil, expired
-		}
-		return nil, errors.New("cannot establish secure connection to relay")
-	}
-	conn.SetReadLimit(maxFrame)
-	return conn, nil
 }
 
 func (s *session) submit(ctx context.Context, text string, agent bool) error {
@@ -125,9 +122,11 @@ func (s *session) submit(ctx context.Context, text string, agent bool) error {
 	}
 }
 
-func (s *session) run(ctx context.Context, conn *websocket.Conn) {
+func (s *session) run(ctx context.Context, conn *link) {
 	defer close(s.done)
-	defer s.log.file.Close()
+	if s.log.file != nil {
+		defer s.log.file.Close()
+	}
 	for {
 		err := s.online(ctx, conn)
 		conn.CloseNow()
@@ -162,15 +161,15 @@ func (s *session) run(ctx context.Context, conn *websocket.Conn) {
 }
 
 // The only writer of the signing counter, replay state and journal.
-func (s *session) online(parent context.Context, conn *websocket.Conn) error {
+func (s *session) online(parent context.Context, conn *link) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	incoming := make(chan []byte)
 	go func() {
 		defer close(incoming)
 		for {
-			typ, b, err := conn.Read(ctx)
-			if err != nil || typ != websocket.MessageBinary {
+			b, err := conn.receive()
+			if err != nil {
 				return
 			}
 			select {
@@ -181,13 +180,14 @@ func (s *session) online(parent context.Context, conn *websocket.Conn) error {
 		}
 	}()
 	write := func(kind, text string, agent bool) (uint64, error) {
-		b, seq, err := s.c.seal(kind, text, agent)
+		if s.hub != nil && kind == "chat" {
+			text = s.hub.redact(text)
+		}
+		b, seq, err := s.c.sign(kind, text, agent)
 		if err != nil {
 			return 0, err
 		}
-		timeout, stop := context.WithTimeout(ctx, 3*time.Second)
-		defer stop()
-		return seq, conn.Write(timeout, websocket.MessageBinary, b)
+		return seq, conn.send(b)
 	}
 	pending := map[uint64]chan error{}
 	defer func() {
@@ -259,7 +259,7 @@ func (s *session) online(parent context.Context, conn *websocket.Conn) error {
 			if !ok {
 				return offline
 			}
-			e, err := s.c.open(data)
+			e, err := s.c.verify(data)
 			if err != nil || s.high[e.Key] >= e.Seq {
 				continue
 			}

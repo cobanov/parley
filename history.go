@@ -81,6 +81,10 @@ type journal struct {
 
 func (j *journal) aad() []byte { return []byte(fmt.Sprintf("history/v1/%s/%d", j.id, j.count)) }
 func (j *journal) append(e event) error {
+	if j.file == nil {
+		j.count++
+		return nil
+	}
 	raw, err := json.Marshal(e)
 	if err != nil {
 		return err
@@ -98,13 +102,21 @@ func history(dir, id string, live bool) (*journal, []event, error) {
 		return nil, nil, errors.New("invalid room ID")
 	}
 	base := filepath.Join(dir, id)
-	key, err := os.ReadFile(base + ".key")
-	if live && os.IsNotExist(err) {
-		key = random(32)
-		err = writePrivate(base+".key", key)
+	if live && os.Getenv("ROOM_HISTORY") == "memory" {
+		return &journal{id: id}, nil, nil
 	}
-	if err != nil || len(key) != 32 {
-		return nil, nil, errors.New("missing or invalid history key")
+	key, err := historyKey(base, live)
+	if live && errors.Is(err, vaultError) {
+		// A fresh room can operate without persistence. Never replace a missing
+		// journal key, and never write raw keys on a headless system.
+		_, logErr := os.Stat(base + ".log")
+		_, keyErr := os.Stat(base + ".key")
+		if os.IsNotExist(logErr) && os.IsNotExist(keyErr) {
+			return &journal{id: id}, nil, nil
+		}
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 	flags := os.O_RDONLY
 	if live {
@@ -159,6 +171,11 @@ func listHistory(dir string, w io.Writer) error {
 	}
 	for _, f := range files {
 		if id, ok := strings.CutSuffix(f.Name(), ".log"); ok && validID(id) {
+			if _, err := os.Stat(filepath.Join(dir, id+".key")); err == nil {
+				if _, err = historyKey(filepath.Join(dir, id), false); err != nil {
+					return err
+				}
+			}
 			if _, err = fmt.Fprintln(w, id); err != nil {
 				return err
 			}
@@ -177,7 +194,7 @@ func forget(dir, id string) error {
 	}
 	defer lock.Close()
 	base := filepath.Join(dir, id)
-	if err = os.Remove(base + ".key"); err != nil && !os.IsNotExist(err) {
+	if err = deleteKey(base); err != nil {
 		return err
 	}
 	return os.Remove(base + ".log")

@@ -32,4 +32,6 @@ site: build release
 	out=bin/site/dl/$$version; mkdir -p "$$out"; \
 	cp dist/room-* dist/LICENSE dist/THIRD-PARTY.txt "$$out/"; \
 	cp install.sh install.ps1 bin/site/; \
-	cd "$$out" && shasum -a 256 room-* LICENSE THIRD-PARTY.txt > SHA256SUMS
+	(cd "$$out" && { echo "# room $$version"; shasum -a 256 room-*-amd64 room-*-arm64 room-*.exe LICENSE THIRD-PARTY.txt; } > SHA256SUMS); \
+	go run ./internal/sign "$$out"; \
+	for f in "$$out"/*.sig; do openssl dgst -sha256 -verify release.pem -signature "$$f" "$${f%.sig}"; done

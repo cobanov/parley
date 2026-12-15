@@ -13,7 +13,7 @@ import (
 func TestTerminal(t *testing.T) {
 	i := invitation(t)
 	a, b := newCodec(i, "Mert"), newCodec(i, "Fethi")
-	s := &session{c: a, status: "Connected", people: map[string]participant{a.key: {a.key, a.name, true, time.Now()}, b.key: {b.key, b.name, true, time.Now()}}}
+	s := &session{c: a, hub: newCoordinator(a), status: "Connected", people: map[string]participant{a.key: {a.key, a.name, true, time.Now()}, b.key: {b.key, b.name, true, time.Now()}}}
 	for n, c := range []*codec{a, a, b, a} {
 		e := event{c.key, c.name, n >= 2, uint64(n + 1), time.Now(), "chat", "Merhaba 世界 🌍"}
 		s.events = append(s.events, e)
@@ -24,7 +24,7 @@ func TestTerminal(t *testing.T) {
 		t.Fatal("incorrect grouping, sidebar or secret handling")
 	}
 	m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	if !strings.Contains(m.View().Content, i.secret) {
+	if !strings.Contains(strings.Join(strings.Fields(ansi.Strip(m.View().Content)), ""), i.secret) {
 		t.Fatal("missing invite")
 	}
 	m.Update(tea.PasteMsg{Content: "\x1b]52;bad\a " + i.link() + " 👩‍💻"})

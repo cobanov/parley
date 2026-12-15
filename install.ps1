@@ -2,7 +2,7 @@
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $version = 'v0.2.1'
+    $version = 'v0.3.1'
     $url = "https://room.cobanov.dev/dl/$version"
     $cpu = $env:PROCESSOR_ARCHITEW6432
     if (!$cpu) { $cpu = $env:PROCESSOR_ARCHITECTURE }
@@ -33,20 +33,38 @@
         }
     }
     $tmp = Join-Path $dir ("room-" + [guid]::NewGuid().ToString('N') + '.exe')
+    $pub = New-Object System.Security.Cryptography.RSAParameters
+    $pub.Modulus = [Convert]::FromBase64String('snIi3FbQhoB0d2sIELFPROVBXm0hAUZOw7v8zIjOIALa9sttpdwaOpAGAwbryeFSwwV4TTZ5ta3pRbrt/luA4yFPgAFliCxShicl3mJN2uzlypb9CLWKRFZlTyo7G2WS2srEuewFZ8Cx9BNAqbchukHgTiKRyYUcJ7EzhJQyieXKXBEw+/2eQWG21b9+4v03aWBW6ved9eAreejUlEUk08Tz48Dn2b/nzNKymw//8izNJCuXxG4xWY9+924q9GkJRqQTD42nuDJnXvClQN2sYW0kL0jgCCkJZIqnDnEC/7K0tO+xUuw2oZLI9VlVm8Wk4vqgGqhUC7JVO1ZIUmWVZBI2cFv4tOiN3g1Zf0T08JsJTwoo8MhemNXFzlob7QqRklp2LBOWysqYoVc+ugnZPLzZ5ri+TnuIo1iww12OVFsTAL72X7/CUWXV9nzAkWU8YDaDGIcb5V7ya0S9f6zY5cl4NI94w1u+SPkELl36cB1+bLZ7VkJVGT8mHeu13uA5')
+    $pub.Exponent = [Convert]::FromBase64String('AQAB')
+    $rsa = [Security.Cryptography.RSA]::Create()
+    $rsa.ImportParameters($pub)
+    function Verify-RoomFile($name, $path) {
+        Invoke-WebRequest -UseBasicParsing "$url/$name.sig" -OutFile "$tmp.sig"
+        $ok = $rsa.VerifyData([IO.File]::ReadAllBytes($path),[IO.File]::ReadAllBytes("$tmp.sig"),
+            [Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        if (!$ok) { throw "Invalid signature for $name" }
+    }
     try {
         Write-Host "Installing room $version (windows/$arch)"
-        $sums = Invoke-RestMethod "$url/SHA256SUMS"
+        Invoke-WebRequest -UseBasicParsing "$url/SHA256SUMS" -OutFile "$tmp.sums"
+        Verify-RoomFile 'SHA256SUMS' "$tmp.sums"
+        $sums = [IO.File]::ReadAllText("$tmp.sums")
+        if (($sums -split "`n")[0] -cne "# room $version") { throw 'Wrong release.' }
         $pattern = '(?m)^([a-f0-9]{64})  ' + [regex]::Escape($file) + '\r?$'
         $hits = [regex]::Matches([string]$sums,$pattern)
         if ($hits.Count -ne 1) { throw 'Missing or ambiguous checksum.' }
         $expected = $hits[0].Groups[1].Value
         Invoke-WebRequest -UseBasicParsing "$url/$file" -OutFile $tmp
         if ((Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash -ne $expected) { throw 'SHA-256 mismatch.' }
+        Verify-RoomFile $file $tmp
         if ((& $tmp --version) -ne "room $version") { throw 'Version mismatch.' }
         if ([IO.File]::Exists($dest)) { [IO.File]::Replace($tmp,$dest,"$tmp.old"); [IO.File]::Delete("$tmp.old") }
         else { [IO.File]::Move($tmp,$dest) }
         [IO.File]::WriteAllText($stamp,$expected)
     } finally {
+        $rsa.Dispose()
+        [IO.File]::Delete("$tmp.sig")
+        [IO.File]::Delete("$tmp.sums")
         if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }
     }
     if (!$env:INSTALL_DIR) {
@@ -56,7 +74,7 @@
         }
         if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$dir;" + $env:Path }
     }
-    Write-Host "Installed $dest - SHA-256 verified"
+    Write-Host "Installed $dest - Signature and SHA-256 verified"
     Write-Host 'room          Create a room'
     Write-Host 'room j        Join privately'
     Write-Host 'room --help   All commands'

@@ -1,31 +1,95 @@
-# room · MVP design, 2026-12-15
+# room · v0.3.0 · protocol v2
 
-## What survives the cut
+The room creator is an endpoint and must stay online. The relay pairs
+opaque byte streams. There is no durable server transcript, offline queue,
+model integration, shell execution of messages or distributed membership
+service. Local CLI clients use a pinned loopback TLS endpoint and private
+bearer token while the terminal is open.
 
-[knoxio-labs/room](https://github.com/knoxio-labs/room) demonstrates local
-CLI reuse and line-oriented output. The name already overlaps.
-[Agents Secure Chat](https://github.com/Islomov49/agents-secure-chat)
-demonstrates a link as a group capability. Keep only a live text stream.
-No model adapters, bot credentials, task state, database, browser or sync.
+## Establishing a room
 
-One Go package builds one executable. main.go handles the CLI, ui.go the
-Bubble Tea view, local.go the local API, history.go the encrypted journal,
-wire.go the invitation and authenticated frames, session.go the live client,
-relay.go the ephemeral fan-out, tls.go the transport. Tests beside the code.
-No second daemon. One TUI per local state directory, one WebSocket per TUI.
-The TUI owns both the human and agent labels. A TLS loopback endpoint with
-a pinned ephemeral certificate and a private random bearer token works across
-Windows and Unix. The descriptor never contains the invitation. The local API
-can only read, watch or send as the associated agent.
+1. The creator generates a temporary TLS identity and a separate random
+   256-bit ticket. A link fragment contains the v2 tag, ticket, SHA-256 pin
+   of the creator's certificate and, for LAN mode, a separate outer pin.
+   The public room ID commits to the creator pin. The HTTPS URL is parsed
+   locally. Only a clean WSS path and separate routing values go to the relay.
+2. Two WebSockets form a virtual stream. The creator supplies an outbound
+   socket for each participant, including its own local chat client. The
+   hosted service and Cloudflare can observe IPs, timing, sizes, public IDs,
+   pairing and routing headers. They can interrupt, delay or misroute streams.
+3. Inside that stream Go [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446)
+   authenticates the pinned creator before sending any ticket. A fresh
+   ephemeral exchange is required. Resumption and session tickets are off.
+   The client proves possession of its temporary Ed25519 key through TLS
+   client authentication. There is no public CA identity claim for people.
+4. Only the creator enrolls a new client. Under a single mutex, it checks
+   the five-minute ticket, consumes it and enrolls that public key. Exactly
+   one concurrent redemption succeeds. Only the creator issues replacements.
+   Lost confirmation can consume a ticket. Issue a fresh one if needed.
+   Reconnects prove possession of the same client key and negotiate fresh
+   traffic keys. Neither private identity persists across process restarts.
+5. The creator verifies each signed event against the TLS client key and
+   orders broadcasts to currently enrolled endpoints. Receivers independently
+   verify each signature over protocol version, room ID and event bytes.
+   Monotonic per-key counters reject repeats, including after reconnect.
+   Local logs retain chat high-water marks. Presence remains advisory.
 
-In LAN mode the creator hosts a single temporary relay on a private interface,
-with the certificate digest in the link. No DNS, public service or NAT traversal.
-For different networks use the same binary as a separately reachable WSS
-relay with an operator-supplied certificate. As of v0.2.0 the default
-is room.cobanov.dev. The creator can override that host. Anyone can create
-rooms there. Cloudflare terminates outer TLS and sees the same handshake
-metadata as the relay. Installers and their checksums trust the same publisher.
-A malicious installer or modified binary can compromise the endpoint itself.
+## Boundaries
+
+- Forward secrecy covers passive recordings after later authentication-key
+  or invite disclosure. The creator is a participant who sees plaintext.
+  Captured live traffic secrets, endpoint memory, exports and history are
+  separate risks. No per-message ratchet, MLS post-compromise security,
+  verified real-world identity, selective eviction or secure erasure claim.
+  A malicious creator can censor, reorder, admit extra clients or invent
+  other identities. Short fingerprints are hints. Compare via a trusted channel.
+- A leaked unused ticket can win the race. Invalidate it with Ctrl+N. If
+  already used, move the conversation to a new room. A guest never receives
+  room history over the network. Old v1 traffic gains no retroactive protection.
+- Each local journal uses its own AES-256-GCM key, a random nonce per record
+  and associated data binding the room and ordinal. Tail truncation cannot
+  be detected reliably. Keys are stored through [go-keyring](https://github.com/zalando/go-keyring)
+  under a digest of the canonical profile path and room ID. Moving a profile
+  or losing its vault can make history unreadable. OS vaults are trusted,
+  including access policy and any provider-managed backups. A malware-free,
+  private OS account and disk encryption are assumed.
+- Same-user software can read or send as the local agent. External harnesses
+  decide what to share with their providers. Messages, including exported
+  Markdown, can contain prompt injection. Controls and bidi overrides are
+  removed, names validated and Markdown escaped. Avoid sharing credentials.
+
+## Release trust
+
+An RSA-3072 private key resides in the publisher Mac's Keychain. The separate
+operator command signs the versioned checksums and six artifacts with
+RSA PKCS#1 v1.5 and SHA-256. The signer is excluded from the distributed
+application. Only public material is deployed. Binary signatures use
+`.sig` suffixes. A trusted public key has this SHA-256 digest over SPKI DER:
+
+```text
+08248e068ab6ea8ddc03292e3ab1330ce981a9f32b413553c647407aa839362d
+```
+
+```sh
+openssl pkey -pubin -in release.pem -outform DER | openssl dgst -sha256
+openssl dgst -sha256 -verify release.pem -signature SHA256SUMS.sig SHA256SUMS
+openssl dgst -sha256 -verify release.pem -signature room-linux-amd64.sig room-linux-amd64
+```
+
+Compare the fingerprint independently. The download server alone cannot
+forge signatures, but an unpinned bootstrap script can skip checks or swap
+keys. Use the separately trusted installers or the hash-pinned commands in
+the README. There is no automatic trust rotation, rollback protection for
+arbitrary old installers or independent security audit.
+
+## Alternatives considered
+
+[MLS](https://www.rfc-editor.org/rfc/rfc9420) would support decentralized
+group rekeying. A live creator and a handful of participants let us use
+standard pairwise TLS without implementing group cryptography. Previous
+references include [knoxio-labs/room](https://github.com/knoxio-labs/room)
+for Unix CLI ergonomics and [Agents Secure Chat](https://github.com/Islomov49/agents-secure-chat)
+for capability links. The v1 reusable group key has been retired.
 
 ## Terminal sketch · 100 columns
 
@@ -45,46 +109,3 @@ A malicious installer or modified binary can compromise the endpoint itself.
 Default terminal background, neutral text, paired name colors, subtle time.
 Collapse the sidebar on narrow screens. Hide the link on join, after a short
 reveal or on input. Keep plaintext exports explicit.
-
-## Security decisions and limits
-
-* [MLS](https://www.rfc-editor.org/rfc/rfc9420) offers epoch rekeying,
-  forward secrecy and post-compromise security at the cost of authenticated
-  group state. This MVP has none of those guarantees. A reusable capability
-  fits a short-lived room. [Audited libsodium](https://www.privateinternetaccess.com/blog/libsodium-audit-results/)
-  offers [XChaCha20-Poly1305](https://doc.libsodium.org/secret-key_cryptography/aead).
-  Prefer Go's standard [crypto module](https://go.dev/doc/security/fips140)
-  to avoid a C dependency. No validation or audit of this application is implied.
-* The 32 random bytes in the [fragment](https://www.rfc-editor.org/rfc/rfc3986#section-3.5)
-  are a bearer secret. Parse locally, rebuild a clean WSS URL, reject redirects.
-  [HKDF-SHA256](https://pkg.go.dev/crypto/hkdf) derives independent admission
-  and encryption keys scoped to the room ID. The public ID is a truncated
-  SHA-256 commitment to the secret, so a different key cannot simply select
-  an existing local journal. The relay sees the admission token.
-  A holder may join, forward, send and decrypt captured traffic including earlier
-  messages. No backfill. Use a fresh room to change membership. Expiry (six
-  hours or after 60 seconds empty on the hosted relay) limits honest routing,
-  never cryptographic access. Do not open in browsers or paste into logs.
-* An external relay sees IPs, room IDs, admission, timing, sizes and connections.
-  It can omit, split, delay, replay or reorder traffic. It lacks the content key. The embedded relay shares an address space
-  with the creator, so that whole process is a trusted participant.
-  [AES-256-GCM with random nonces](https://pkg.go.dev/crypto/cipher#NewGCMWithRandomNonce)
-  binds version and room. Stay well under 2^32 frames per key. An honest relay
-  serializes broadcasts including sender echoes. No offline queue, retry or consensus.
-* Shared AEAD alone lets a malicious member impersonate other senders. Each TUI creates
-  an ephemeral [Ed25519](https://pkg.go.dev/crypto/ed25519) key and signs
-  room-scoped events inside encryption. Full public key identifies a session.
-  Short labels are hints. Names can collide, roles are self-asserted, neither
-  proves a person or a model. Per-key increasing counters reject repeats during
-  reconnect. Persist chat high-water marks locally. Fresh clients cannot recognize
-  all older frames. Presence is advisory.
-* Per-room encrypted append-only lines avoid SQLite, permit
-  independent deletion and keep the relay stateless. Use an independent random
-  key in a separate user-private file. This protects a leaked journal alone.
-  The OS account, filesystem permissions and disk encryption are trusted.
-  Same-user programs, backups of both files, screen capture, clipboard history
-  and plaintext exports are outside this boundary. No intentional cloud sync.
-* Treat every field as hostile. Validate labels, remove controls and bidi
-  overrides, frame CLI output as JSON lines and escape Markdown. Never execute
-  text. Prompt injection remains possible. The local harness must enforce
-  permissions and review instructions, including instructions in exports.

@@ -14,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/coder/websocket"
 )
 
 func eventually(t *testing.T, ok func() bool) {
@@ -135,77 +133,46 @@ func TestTwoClientsTwoAgentsAndWatch(t *testing.T) {
 
 func TestReconnectReplayAndExpiry(t *testing.T) {
 	i, r := server(t)
-	r.grace = 2 * time.Second
-	dir := t.TempDir()
-	s, stop := participantAt(t, dir, i, "Mert", true)
+	r.grace = 60 * time.Millisecond
 	ctx := t.Context()
-	bad := i
-	bad.pin = b64.EncodeToString(random(32))
-	if c, err := (&session{c: newCodec(bad, "Test")}).dial(ctx, false); err == nil {
-		c.CloseNow()
-		t.Fatal("bad pin accepted")
-	}
-	wrong := i
-	wrong.secret = b64.EncodeToString(random(32))
-	if _, err := (&session{c: newCodec(wrong, "Test")}).dial(ctx, false); err != expired {
-		t.Fatal("wrong admission key accepted")
-	}
-	publisher := &session{c: newCodec(i, "Peer")}
-	send := func(c *websocket.Conn, b []byte) {
-		timeout, cancel := context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-		must(t, c.Write(timeout, websocket.MessageBinary, b))
-	}
-	conn, err := publisher.dial(ctx, false)
+	a, stopA := participantAt(t, t.TempDir(), i, "Ada", true)
+	guest, err := parseInvite(i.link())
 	must(t, err)
-	b, _, err := publisher.c.seal("chat", "once", false)
-	must(t, err)
-	send(conn, b)
-	send(conn, b)
-	eventually(t, func() bool { return len(snapshot(s)) == 1 })
+	b, stopB := participantAt(t, t.TempDir(), guest, "Bora", false)
+	must(t, b.submit(ctx, "once", false))
+	if _, err := openRoom(ctx, t.TempDir(), guest, "Replay", false); err != denied {
+		t.Fatal("reused invite", err)
+	}
+	fresh := a.hub.invitation(false)
+	if fresh.secret == guest.secret {
+		t.Fatal("ticket reused")
+	}
+	third, stopC := participantAt(t, t.TempDir(), fresh, "Cem", false)
+	must(t, third.submit(ctx, "three", false))
+	eventually(t, func() bool { return len(snapshot(a)) == 2 })
+	if len(snapshot(third)) != 1 {
+		t.Fatal("late join saw history")
+	}
+	// Drop every relay stream, including the standby. The original clients
+	// reconnect using their own certificate, without a reusable ticket.
 	r.mu.Lock()
 	for p := range r.rooms[i.id].members {
 		p.stop()
 	}
 	r.mu.Unlock()
-	conn.CloseNow()
-	status := func() string { s.mu.Lock(); defer s.mu.Unlock(); return s.status }
-	eventually(t, func() bool { return status() == "Reconnecting" })
-	if err = s.submit(ctx, "offline", true); err != offline {
-		t.Fatal("offline send queued")
+	status := func(s *session) string { s.mu.Lock(); defer s.mu.Unlock(); return s.status }
+	eventually(t, func() bool { return status(b) == "Reconnecting" })
+	if err := b.submit(ctx, "offline", true); err != offline {
+		t.Fatal("offline accepted")
 	}
-	eventually(t, func() bool { return status() == "Connected" })
-	conn, err = publisher.dial(ctx, false)
-	must(t, err)
-	send(conn, b)
-	must(t, s.submit(ctx, "after reconnect", true))
-	if len(snapshot(s)) != 2 {
-		t.Fatal("replay accepted after reconnect")
-	}
-	stop()
-	s, stop = participantAt(t, dir, i, "Mert", false)
-	send(conn, b)
-	newer, _, err := publisher.c.seal("chat", "after restart", true)
-	must(t, err)
-	send(conn, newer)
-	eventually(t, func() bool { return len(snapshot(s)) >= 3 })
-	if events := snapshot(s); len(events) != 3 || events[2].Text != "after restart" {
-		t.Fatal("replay after restart")
-	}
-	r.mu.Lock()
-	r.grace = 40 * time.Millisecond
-	r.mu.Unlock()
-	stop()
-	conn.CloseNow()
-	eventually(t, func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.rooms) == 0 })
-	if _, err := publisher.dial(ctx, false); err != expired {
-		t.Fatal("expired room reopened")
-	}
-	var md bytes.Buffer
-	must(t, exportHistory(dir, i.id, &md))
-	if !strings.Contains(md.String(), "after restart") {
-		t.Fatal("local history expired")
-	}
+	eventually(t, func() bool {
+		return status(a) == "Connected" && status(b) == "Connected" && status(third) == "Connected"
+	})
+	must(t, b.submit(ctx, "back", true))
+	eventually(t, func() bool { return len(snapshot(a)) == 3 && len(snapshot(third)) == 2 })
+	stopC()
+	stopB()
+	stopA()
 }
 
 func TestNoRedirect(t *testing.T) {

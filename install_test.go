@@ -1,7 +1,12 @@
 package main
 
 import (
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,26 +28,45 @@ func TestInstaller(t *testing.T) {
 set -eu
 while [ "$1" != "-o" ]; do url=$1; shift; done
 case "$url" in
- */SHA256SUMS)
-    for os in linux darwin; do
-      for arch in amd64 arm64; do
-        printf '%s  room-%s-%s\n' "$CHECKSUM" "$os" "$arch"
-      done
-    done > "$2" ;;
+ */SHA256SUMS) cp "$HOME/manifest" "$2" ;;
+ */SHA256SUMS.sig) cp "$HOME/manifest.sig" "$2" ;;
+ *.sig) cp "$HOME/fixture.sig" "$2" ;;
  *) cp "$HOME/fixture" "$2" ;;
 esac
 `)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	must(t, err)
+	public, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	must(t, err)
+	pin, err := os.ReadFile("release.pem")
+	must(t, err)
+	script, err := os.ReadFile("install.sh")
+	must(t, err)
+	write("test.sh", strings.Replace(string(script), string(pin), string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public})), 1))
+	sign := func(name string) {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		must(t, err)
+		d := sha256.Sum256(b)
+		sig, err := rsa.SignPKCS1v15(nil, key, crypto.SHA256, d[:])
+		must(t, err)
+		write(name+".sig", string(sig))
+	}
 	fixture, err := os.ReadFile(filepath.Join(dir, "fixture"))
 	must(t, err)
 	hash := fmt.Sprintf("%x", sha256.Sum256(fixture))
 	install := func(sum string, pass bool) {
-		cmd := exec.Command("sh", "install.sh")
-		cmd.Env = []string{"HOME=" + dir, "PATH=" + dir + ":/usr/bin:/bin", "SHELL=/bin/zsh", "CHECKSUM=" + sum}
+		write("manifest", fmt.Sprintf("# room %s\n%s  room-%s-%s\n", version, sum, runtime.GOOS, runtime.GOARCH))
+		sign("manifest")
+		cmd := exec.Command("sh", filepath.Join(dir, "test.sh"))
+		cmd.Env = []string{"HOME=" + dir, "PATH=" + dir + ":/usr/bin:/bin", "SHELL=/bin/zsh"}
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != pass {
 			t.Fatalf("install: %v %s", err, out)
 		}
 	}
+	write("fixture.sig", "forged")
+	install(hash, false)
+	sign("fixture")
 	install(strings.Repeat("0", 64), false)
 	dest := filepath.Join(dir, ".local", "bin", "room")
 	if _, err = os.Stat(dest); !os.IsNotExist(err) {

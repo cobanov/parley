@@ -26,6 +26,7 @@ type model struct {
 	dark, sending        bool
 	input, note          string
 	reveal               time.Time
+	shown                invite
 	colors               map[string]int
 }
 
@@ -44,6 +45,12 @@ func (m *model) listen() tea.Cmd {
 }
 
 func (m *model) show() tea.Cmd {
+	if m.s.hub == nil {
+		m.note = "Only the creator can issue invitations"
+		m.reveal = time.Time{}
+		return nil
+	}
+	m.shown = m.s.hub.invitation(false)
 	m.reveal = time.Now().Add(30 * time.Second)
 	deadline := m.reveal
 	return tea.Tick(30*time.Second, func(time.Time) tea.Msg { return hide(deadline) })
@@ -64,6 +71,9 @@ func (m *model) add(t string) {
 	m.reveal = time.Time{}
 	m.note = ""
 	text := m.s.c.inv.safe(m.input + t)
+	if m.s.hub != nil {
+		text = m.s.hub.redact(text)
+	}
 	if len(text) > maxText {
 		m.note = "Message exceeds 4096 bytes"
 		return
@@ -78,6 +88,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		m.dark = v.IsDark()
 	case refreshed:
+		if !m.reveal.IsZero() && !m.s.hub.current(m.shown.secret) {
+			m.reveal = time.Time{}
+			m.note = "Invitation used or expired · Tab for a new one"
+		}
 		select {
 		case <-m.s.done:
 			return m, nil
@@ -109,6 +123,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch v.String() {
 		case "ctrl+c", "ctrl+d":
 			return m, tea.Quit
+		case "ctrl+n":
+			if m.s.hub != nil {
+				m.s.hub.invitation(true)
+				return m, m.show()
+			}
 		case "tab", "ctrl+i":
 			if !m.reveal.IsZero() {
 				m.reveal = time.Time{}
@@ -121,7 +140,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if runtime.GOOS == "darwin" {
 					// Explicit local keypress only. The fixed clipboard utility receives
 					// the invitation on stdin, never as a process argument.
-					link := m.s.c.inv.link()
+					link := m.shown.link()
 					return m, func() tea.Msg {
 						ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 						defer cancel()
@@ -131,7 +150,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 				m.note = "Copy requested · requires OSC 52 · clear your clipboard"
-				return m, tea.SetClipboard(m.s.c.inv.link())
+				return m, tea.SetClipboard(m.shown.link())
 			}
 		case "esc":
 			m.reveal = time.Time{}
@@ -322,25 +341,39 @@ func (m *model) View() tea.View {
 	for len(right) < h-3 {
 		right = append(right, "")
 	}
-	right = append(right, m.sub("  Tab      Invite"), m.sub("  /export  Plaintext"), m.sub("  Ctrl+C   Leave"))
+	shortcut := ""
+	if m.s.hub != nil {
+		shortcut = "  Tab      Invite"
+	}
+	right = append(right, m.sub(shortcut), m.sub("  /export  Plaintext"), m.sub("  Ctrl+C   Leave"))
 	if side > 0 {
 		head = m.sub("  CONVERSATION")
 	} else {
-		head += m.sub("   " + state + " · E2EE · Tab invite")
+		hint := ""
+		if m.s.hub != nil {
+			hint = " · Tab invite"
+		}
+		head += m.sub("   " + state + " · E2EE" + hint)
+	}
+	if s.log != nil && s.log.file == nil {
+		head = m.sub("  Memory only · ") + head
 	}
 	if status != "Connected" {
 		head = m.sub("  " + status)
 	}
 	rows := []string{head, ""}
 	if !m.reveal.IsZero() {
+		if s.log != nil && s.log.file == nil {
+			state = "Memory only · " + state
+		}
 		rows = []string{"  " + lip.NewStyle().Bold(true).Render("Room "+inv.id[:8]+" · Invitation") + m.sub("   Ctrl+Y copy · Tab hide")}
-		url := inv.link()
+		url := m.shown.link()
 		for len(url) > 0 {
 			n := min(w-4, len(url))
 			rows = append(rows, "  "+url[:n])
 			url = url[n:]
 		}
-		rows = append(rows, m.sub("  Anyone with this link can join.  "+state+" · E2EE"), "")
+		rows = append(rows, m.sub("  One use · 5 min · Ctrl+N replaces link.  "+state+" · E2EE"), "")
 	}
 	top := min(len(rows), h-3)
 	rows = rows[:top]

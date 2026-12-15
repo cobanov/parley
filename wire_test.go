@@ -27,12 +27,13 @@ func invitation(t *testing.T) invite {
 
 func TestInvitation(t *testing.T) {
 	i := invitation(t)
+	i.owner = nil
 	if got, err := parseInvite(i.link()); err != nil || got != i {
 		t.Fatal("link roundtrip")
 	}
 	for _, bad := range []string{
 		i.link() + "#", i.link() + "\n", strings.Replace(i.link(), "https:", "http:", 1),
-		strings.Replace(i.link(), i.secret, b64.EncodeToString(random(32)), 1),
+		strings.Replace(i.link(), i.identity, b64.EncodeToString(random(32)), 1),
 		strings.Replace(i.link(), i.host, "evil@"+i.host, 1),
 		strings.Replace(i.link(), "#", "?debug=true#", 1),
 		strings.Replace(i.link(), i.id, "../shared", 1), i.link() + ".abc",
@@ -41,46 +42,40 @@ func TestInvitation(t *testing.T) {
 			t.Fatal("ambiguous invitation accepted")
 		}
 	}
-	if bytes.Equal(i.derive("admit"), i.derive("content")) {
+	if i.access() == i.secret {
 		t.Fatal("key reuse")
 	}
 }
 
-func TestAuthenticatedFrames(t *testing.T) {
+func TestEndpointSignatures(t *testing.T) {
 	i := invitation(t)
 	a, b := newCodec(i, "Mert"), newCodec(i, "Fethi")
-	data, _, err := a.seal("chat", "confidential message 🔑", true)
+	data, _, err := a.sign("chat", "confidential message 🔑", true)
 	must(t, err)
-	for _, s := range []string{"Mert", "confidential", a.key, i.secret} {
-		if bytes.Contains(data, []byte(s)) {
-			t.Fatal("plaintext visible")
-		}
-	}
-	e, err := b.open(data)
+	e, err := b.verify(data)
 	must(t, err)
 	if e.Key != a.key || !e.Agent || e.Text != "confidential message 🔑" {
 		t.Fatal("wrong sender or content")
 	}
-	if _, err := newCodec(invitation(t), "Other").open(data); err == nil {
+	if _, err := newCodec(invitation(t), "Other").verify(data); err == nil {
 		t.Fatal("cross-room frame")
 	}
 	tampered := bytes.Clone(data)
 	tampered[len(data)-1] ^= 1
-	if _, err := b.open(tampered); err == nil {
+	if _, err := b.verify(tampered); err == nil {
 		t.Fatal("corruption accepted")
 	}
 	// Even another group member with the AEAD key cannot edit a signed event.
 	aad := []byte(domain + i.id)
-	plain, err := b.box.Open(nil, nil, data, aad)
-	must(t, err)
+	plain := data
 	forged := bytes.Replace(plain, []byte("Mert"), []byte("Fake"), 1)
-	if _, err := b.open(b.box.Seal(nil, nil, forged, aad)); err == nil {
+	if _, err := b.verify(forged); err == nil {
 		t.Fatal("forgery accepted")
 	}
 	e.Text = "\x1b]52;c;SGVsbG8=\a"
 	raw, _ := json.Marshal(e)
 	sig := ed25519.Sign(a.priv, append(aad, raw...))
-	if _, err := b.open(b.box.Seal(nil, nil, append(sig, raw...), aad)); err == nil {
+	if _, err := b.verify(append(sig, raw...)); err == nil {
 		t.Fatal("signed terminal controls accepted")
 	}
 }

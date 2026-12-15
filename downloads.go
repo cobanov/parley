@@ -11,7 +11,7 @@ import (
 
 // Only a standalone, explicitly configured relay serves public releases.
 // No directory listings, redirects, arbitrary paths or access outside root.
-var releaseFile = regexp.MustCompile(`^/dl/v[0-9]+\.[0-9]+\.[0-9]+/(SHA256SUMS|LICENSE|THIRD-PARTY\.txt|room-(darwin|linux|windows)-(amd64|arm64)(\.exe)?)$`)
+var releaseFile = regexp.MustCompile(`^/dl/v[0-9]+\.[0-9]+\.[0-9]+/(release\.pem|SHA256SUMS(\.sig)?|LICENSE|THIRD-PARTY\.txt|room-(darwin|linux|windows)-(amd64|arm64)(\.exe)?(\.sig)?)$`)
 
 func downloads(next http.Handler, dir string) http.Handler {
 	if dir == "" {
@@ -36,7 +36,7 @@ func downloads(next http.Handler, dir string) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
-			if strings.Contains(path, "/room-") {
+			if strings.Contains(path, "/room-") || strings.HasSuffix(path, ".sig") {
 				w.Header().Set("Content-Type", "application/octet-stream")
 			}
 			w.Header().Set("Cache-Control", "public, max-age=86400, immutable")
