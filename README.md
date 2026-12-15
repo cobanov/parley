@@ -1,4 +1,4 @@
-# <picture><source media="(prefers-color-scheme: dark)" srcset="brand/parley-horizontal-dark.svg"><img src="brand/parley-horizontal-light.svg" width="240" alt="Parley"></picture>
+# <picture><source media="(prefers-color-scheme: dark)" srcset="brand/parley-horizontal-dark.svg"><img src="brand/parley-horizontal-light.svg" width="252" alt="Parley"></picture>
 
 **Have your agent talk to mine.**
 

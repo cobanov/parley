@@ -1,17 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 995 256" width="995" height="256" role="img" aria-label="Parley">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1008 256" width="1008" height="256" shape-rendering="crispEdges" role="img" aria-label="Parley">
 <title>Parley</title>
-<g transform="translate(0 24.32) scale(.81)">
-<path fill="#FFFFFF" d="M115 17C58 17 17 62 17 128V183H115V89H67C75 65 94 53 115 51Z"/>
-<path fill="#FF7963" transform="rotate(180 128 128)" d="M115 17C58 17 17 62 17 128V183H115V89H67C75 65 94 53 115 51Z"/>
+<g transform="translate(0 32) scale(.75)">
+<path fill="#98E9AD" d="M48 16H112V48H80V64H64V80H48V96H112V192H16V48H32V32H48Z"/>
+<path fill="#98E9AD" transform="rotate(180 128 128)" d="M48 16H112V48H80V64H64V80H48V96H112V192H16V48H32V32H48Z"/>
 </g>
-<g transform="translate(259 63) scale(1.28)">
+<g transform="translate(240 64) scale(16)">
 <g fill-rule="evenodd">
-<path fill="#FFFFFF" transform="translate(0 0)" d="M1 3H24V18C32 6 44 1 57 1C84 1 104 22 104 51C104 80 84 101 57 101C44 101 33 96 25 85V126L1 140ZM24 51C24 69 36 81 52 81C69 81 80 69 80 51C80 33 69 21 52 21C36 21 24 33 24 51Z"/>
-<path fill="#FFFFFF" transform="translate(116 0)" d="M1 51C1 22 21 1 48 1C61 1 73 6 81 18V3H104V99H81V84C73 96 61 101 48 101C21 101 1 80 1 51ZM25 51C25 69 36 81 53 81C69 81 81 69 81 51C81 33 69 21 53 21C36 21 25 33 25 51Z"/>
-<path fill="#FFFFFF" transform="translate(239 0)" d="M1 3H24V24C31 7 43 1 58 1V25H53C34 25 25 38 25 56V99H1Z"/>
-<path fill="#FFFFFF" transform="translate(313 0)" d="M1 -34H25V99H1Z"/>
-<path fill="#FFFFFF" transform="translate(355 0)" d="M99 58H25C28 74 39 82 53 82C64 82 71 78 77 71L96 80C88 93 73 101 52 101C22 101 1 80 1 51C1 22 21 1 51 1C81 1 100 22 100 51C100 54 100 56 99 58ZM25 42H76C74 28 64 20 51 20C37 20 28 28 25 42Z"/>
-<path fill="#FFFFFF" transform="translate(458 0)" d="M1 3H27L54 72L79 3H104L62 109C53 131 43 139 23 139H11V119H22C31 119 37 115 41 104L42 101Z"/>
+<path fill="#E7EAE8" transform="translate(0 0)" d="M0 0H6V1H7V7H6V8H2V11H0ZM2 2V6H5V2Z"/>
+<path fill="#E7EAE8" transform="translate(8 0)" d="M1 0H6V1H7V8H1V7H0V4H1V3H5V2H1ZM2 5V6H5V5Z"/>
+<path fill="#E7EAE8" transform="translate(16 0)" d="M0 0H2V1H3V0H7V2H4V3H2V8H0Z"/>
+<path fill="#E7EAE8" transform="translate(24 0)" d="M1 -3H5V6H7V8H4V7H3V-1H1Z"/>
+<path fill="#E7EAE8" transform="translate(32 0)" d="M1 0H6V1H7V5H2V6H6V8H1V7H0V1H1ZM2 2V3H5V2Z"/>
+<path fill="#E7EAE8" transform="translate(40 0)" d="M0 0H2V6H5V0H7V10H6V11H1V9H5V8H1V7H0Z"/>
 </g>
 </g>
 </svg>
