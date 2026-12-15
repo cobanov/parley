@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
@@ -68,8 +67,6 @@ func (r *relay) expire(id string, ch *channel, emptyOnly bool) {
 		p.stop()
 	}
 }
-
-func equal(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
 func (r *relay) admit(id, token, owner string, create bool, p *peer) *channel {
 	r.mu.Lock()

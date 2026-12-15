@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
@@ -31,6 +32,8 @@ var hostLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?
 var validID = regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString
 var validName = regexp.MustCompile(`^[\pL\pN][\pL\pN._-]{0,15}$`).MatchString
 var linkPattern = regexp.MustCompile(`(?i)(?:/r/[a-f0-9]{32}#(?:v2\.)?|#?v2\.)[a-z0-9_-]{43}(\.[a-z0-9_-]{43}){0,2}`)
+
+func equal(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
 func random(n int) []byte { b := make([]byte, n); rand.Read(b); return b }
 
@@ -82,15 +85,27 @@ func parseInvite(s string) (invite, error) {
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" || !strings.HasPrefix(u.Path, "/r/") {
 		return invite{}, badInvite
 	}
-	f := strings.Split(u.Fragment, ".")
-	if (len(f) != 3 && len(f) != 4) || f[0] != "v2" {
+	parts := strings.Split(u.Fragment, ".")
+	if (len(parts) != 3 && len(parts) != 4) || parts[0] != "v2" {
 		return invite{}, badInvite
 	}
-	i := invite{host: u.Host, id: u.Path[3:], secret: f[1], identity: f[2]}
-	if len(f) == 4 {
-		i.pin = f[3]
+	i := invite{
+		host:     u.Host,
+		id:       strings.TrimPrefix(u.Path, "/r/"),
+		secret:   parts[1],
+		identity: parts[2],
 	}
-	if !validHost(u) || !validID(i.id) || !validKey(i.secret) || !validKey(i.identity) || i.id != roomID(i.identity) || (i.pin != "" && !validKey(i.pin)) || i.link() != s {
+	if len(parts) == 4 {
+		i.pin = parts[3]
+	}
+	if !validHost(u) || !validID(i.id) || !validKey(i.secret) || !validKey(i.identity) {
+		return invite{}, badInvite
+	}
+	if i.id != roomID(i.identity) || (i.pin != "" && !validKey(i.pin)) {
+		return invite{}, badInvite
+	}
+	// Only accept the spelling emitted by link, including an exact URL fragment.
+	if i.link() != s {
 		return invite{}, badInvite
 	}
 	return i, nil
@@ -145,7 +160,10 @@ func (e event) label() string {
 }
 
 func (e event) valid() bool {
-	if !validKey(e.Key) || !validName(e.Name) || e.Seq == 0 || e.Time.IsZero() || !utf8.ValidString(e.Text) || len(e.Text) > maxText || clean(e.Text) != e.Text {
+	if !validKey(e.Key) || !validName(e.Name) || e.Seq == 0 || e.Time.IsZero() {
+		return false
+	}
+	if !utf8.ValidString(e.Text) || len(e.Text) > maxText || clean(e.Text) != e.Text {
 		return false
 	}
 	switch e.Kind {
@@ -171,40 +189,57 @@ func newCodec(i invite, name string) *codec {
 		panic(err)
 	}
 	priv := cert.PrivateKey.(ed25519.PrivateKey)
-	return &codec{i, cert, priv, b64.EncodeToString(priv.Public().(ed25519.PublicKey)), name, 0}
+	return &codec{
+		inv:  i,
+		cert: cert,
+		priv: priv,
+		key:  b64.EncodeToString(priv.Public().(ed25519.PublicKey)),
+		name: name,
+	}
+}
+
+// Both endpoints bind the exact event bytes to the protocol and room.
+func (c *codec) signingBytes(raw []byte) []byte {
+	return append([]byte(domain+c.inv.id), raw...)
 }
 
 func (c *codec) sign(kind, text string, agent bool) ([]byte, uint64, error) {
 	c.seq++
-	e := event{c.key, c.name, agent, c.seq, time.Now().UTC(), kind, c.inv.safe(text)}
+	e := event{
+		Key:   c.key,
+		Name:  c.name,
+		Agent: agent,
+		Seq:   c.seq,
+		Time:  time.Now().UTC(),
+		Kind:  kind,
+		Text:  c.inv.safe(text),
+	}
 	if !e.valid() {
 		return nil, 0, errors.New("expected 1–4096 bytes of text")
 	}
 	raw, _ := json.Marshal(e)
-	aad := []byte(domain + c.inv.id)
-	sig := ed25519.Sign(c.priv, append(aad, raw...))
+	sig := ed25519.Sign(c.priv, c.signingBytes(raw))
 	return append(sig, raw...), e.Seq, nil
 }
 
-func (c *codec) verify(b []byte) (event, error) {
-	aad := []byte(domain + c.inv.id)
-
+func (c *codec) verify(frame []byte) (event, error) {
 	const n = ed25519.SignatureSize
-	if len(b) <= n || len(b) > maxFrame {
+	if len(frame) <= n || len(frame) > maxFrame {
 		return event{}, badFrame
 	}
+	signature, raw := frame[:n], frame[n:]
 	var e event
-	if json.Unmarshal(b[n:], &e) != nil || !e.valid() {
+	if json.Unmarshal(raw, &e) != nil || !e.valid() {
 		return event{}, badFrame
 	}
 	// The v2 encoder emits a single Go JSON representation. Reject duplicate
 	// keys, ignored extension fields and alternate encodings before fan-out.
 	canonical, err := json.Marshal(e)
-	if err != nil || !bytes.Equal(canonical, b[n:]) {
+	if err != nil || !bytes.Equal(canonical, raw) {
 		return event{}, badFrame
 	}
 	pub, _ := b64.DecodeString(e.Key)
-	if !ed25519.Verify(pub, append(aad, b[n:]...), b[:n]) {
+	if !ed25519.Verify(pub, c.signingBytes(raw), signature) {
 		return event{}, badFrame
 	}
 	e.Text = c.inv.safe(e.Text)
