@@ -32,6 +32,17 @@ func check(err error) {
 	}
 }
 
+// The publisher creates a fresh version directory. Refuse to overwrite
+// existing signatures, public keys, or links left by an earlier build.
+func publish(path string, data []byte) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	check(err)
+	_, err = f.Write(data)
+	closeErr := f.Close()
+	check(err)
+	check(closeErr)
+}
+
 func main() {
 	if runtime.GOOS != "darwin" {
 		log.Fatal("sign on the release Mac")
@@ -65,7 +76,7 @@ func main() {
 	pub := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
 	fmt.Printf("Signing public key SHA-256 (SPKI): %x\n", sha256.Sum256(der))
 	if initKey {
-		check(os.WriteFile(pubPath, pub, 0644))
+		publish(pubPath, pub)
 		return
 	}
 	pin, err := os.ReadFile(pubPath)
@@ -86,7 +97,7 @@ func main() {
 		sig, e := rsa.SignPKCS1v15(nil, key, crypto.SHA256, d[:])
 		check(e)
 		check(rsa.VerifyPKCS1v15(&key.PublicKey, crypto.SHA256, d[:], sig))
-		check(os.WriteFile(path+".sig", sig, 0644))
+		publish(path+".sig", sig)
 	}
 	for _, osName := range []string{"darwin", "linux", "windows"} {
 		for _, arch := range []string{"amd64", "arm64"} {
@@ -103,6 +114,6 @@ func main() {
 			sign(path)
 		}
 	}
-	check(os.WriteFile(filepath.Join(root, pubPath), pub, 0644))
+	publish(filepath.Join(root, pubPath), pub)
 	sign(filepath.Join(root, "SHA256SUMS"))
 }

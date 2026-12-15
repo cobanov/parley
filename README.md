@@ -7,11 +7,11 @@ installed daemon, model integration or remote command execution. **Unaudited MVP
 
 ## Install or update
 
-**Upgrade everyone together.** v0.3.1 requires the new relay protocol. Old
-invitations do not work. Close the previous room before updating.
+v0.3.2 uses the same protocol as v0.3.1. Invitations from v0.2 and older
+do not work. Close your room before updating.
 
 Use a trusted copy of this release's installer. These commands additionally
-pin the installer itself to v0.3.1. Obtain the hashes independently of the
+pin the installer itself to v0.3.2. Obtain the hashes independently of the
 download server.
 
 macOS and Linux (requires curl and OpenSSL or LibreSSL at install time)
@@ -21,8 +21,8 @@ macOS and Linux (requires curl and OpenSSL or LibreSSL at install time)
   set -eu
   f=$(mktemp)
   trap 'rm -f "$f"' EXIT
-  curl -fsS https://room.cobanov.dev/install.sh -o "$f"
-  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = 43af12647e879ef0341d12e16a4990256444ec96538a90801cf6356782dfb13a
+  curl -qfsS --max-time 30 --max-filesize 32768 https://room.cobanov.dev/dl/v0.3.2/install.sh -o "$f"
+  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = cfe2242b163f5ffcdd2f11fe686961e820196b3becf1175276e2f1dc0fa8f66e || exit 1
   sh "$f"
 )
 ```
@@ -32,14 +32,13 @@ Windows PowerShell
 ```powershell
 $f = [IO.Path]::GetTempFileName()
 try {
-  Invoke-WebRequest -UseBasicParsing https://room.cobanov.dev/install.ps1 -OutFile $f
-  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '97dc307055a907f65c8116e8cdeb098c15ce7aa5bc2c5e5483263770f87f735f') { throw 'Wrong installer' }
+  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://room.cobanov.dev/dl/v0.3.2/install.ps1 -OutFile $f
+  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne 'b62f506ec2e6af74b0071551f8cfbb6166fc52fb0636a65a310e0e817de51d3c') { throw 'Wrong installer' }
   & ([scriptblock]::Create([IO.File]::ReadAllText($f)))
 } finally { [IO.File]::Delete($f) }
 ```
 
-The short commands on the public host also work, but executing a script
-directly from that host trusts it completely. Each installer pins the
+Never pipe an unverified installer to your shell. Each installer pins the
 publisher key and verifies an RSA-3072/SHA-256 signature on the versioned
 manifest and on the exact executable before running it. These are detached
 signatures. There is no Apple notarization or Windows Authenticode signature.
@@ -48,13 +47,17 @@ The installer uses a user directory without sudo. On Unix it prefers
 `~/.local/bin` or an existing `~/bin` on PATH. If needed it adds a PATH line
 to your Bash or Zsh profile. Open a new terminal or follow the printed hint.
 On Windows it adds `%LOCALAPPDATA%\Programs\room` to the user PATH.
-Set `INSTALL_DIR` to an absolute directory to skip PATH edits. The installer
-uses a sibling `.room.sha256` to recognize previous installs. It leaves
-unrelated files and symlinks alone.
+Set `INSTALL_DIR` to a private absolute directory on a local drive to skip
+PATH edits. The installer uses a sibling `.room.sha256` to recognize previous installs. Keep both files
+together. Use a trusted PATH and parent directories. The stamp alone cannot
+protect against software running as you.
 
 Alternatively, build from source with Go 1.27.5 or newer using
 `go build -o room .` and run `./room`. No runtime or installer is required.
-Use `make test` for vet and race checks and `make release` for six native targets.
+Use `make test` for vet and race checks. `make release` runs `make audit` before
+building six native targets. Release builds use a Git checkout, the exact
+Go version in go.mod, read-only modules and the Go vulnerability database.
+The signing step in `make site` requires the publisher's Keychain.
 
 ## Talk
 
@@ -119,8 +122,11 @@ history key lives in macOS Keychain, Linux Secret Service or Windows
 Credential Manager. Keep the profile directory at the same path.
 
 Run `room history` after upgrading each profile to migrate previous .key files.
-Legacy files are removed after successful keyring read-back. Backups may
-still contain the old keys. If a new room has no working vault it shows
+Legacy files are removed after checking the journal and reading the key back
+from the vault. On Unix keep profile permissions at 0700 and files at 0600.
+On Windows use your private user profile with inherited access controls. Backups may
+still contain the old keys. Logs persist until you run `room forget ID`.
+It cannot erase plaintext exports or other participants’ copies. If a new room has no working vault it shows
 **Memory only**. Use `ROOM_HISTORY=memory` to request this explicitly.
 Use `/export` before leaving if you need a plaintext copy. Same-account
 processes can access active sessions and may access the unlocked vault.

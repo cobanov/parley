@@ -22,10 +22,12 @@ func TestInstaller(t *testing.T) {
 		t.Skip("POSIX shell installer")
 	}
 	dir := t.TempDir()
+	must(t, os.Chmod(dir, 0700))
 	write := func(name, body string) { must(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0700)) }
 	write("fixture", "#!/bin/sh\necho 'room "+version+"'\n")
 	write("curl", `#!/bin/sh
 set -eu
+[ "$1" = "-q" ] || exit 1
 while [ "$1" != "-o" ]; do url=$1; shift; done
 case "$url" in
  */SHA256SUMS) cp "$HOME/manifest" "$2" ;;
@@ -79,6 +81,19 @@ esac
 	if strings.Count(string(rc), "export PATH=") != 1 {
 		t.Fatal("duplicated shell configuration")
 	}
+	// Neither a writable directory nor a dangling stamp is permission to overwrite.
+	bin := filepath.Dir(dest)
+	must(t, os.Chmod(bin, 0777))
+	install(hash, false)
+	must(t, os.Chmod(bin, 0700))
+	must(t, os.Remove(dest))
+	install(hash, false)
+	must(t, os.Remove(filepath.Join(bin, ".room.sha256")))
+	must(t, os.Rename(bin, bin+"-saved"))
+	must(t, os.Symlink(bin+"-saved", bin))
+	install(hash, false)
+	must(t, os.Remove(bin))
+	must(t, os.Rename(bin+"-saved", bin))
 	write(".local/bin/room", "unrelated")
 	install(hash, false)
 	got, err := os.ReadFile(dest)

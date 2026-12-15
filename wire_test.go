@@ -122,7 +122,16 @@ func TestJournalExportForget(t *testing.T) {
 	if len(events) != 1 || events[0] != e {
 		t.Fatal("torn tail recovery")
 	}
+	e.Seq++
+	e.Text = "after recovery"
+	must(t, j.append(e))
 	must(t, j.file.Close())
+	j, events, err = history(dir, i.id, false)
+	must(t, err)
+	must(t, j.file.Close())
+	if len(events) != 2 || events[1] != e {
+		t.Fatal("append after torn tail failed")
+	}
 	if err = os.WriteFile(file, append(raw, raw...), 0600); err != nil {
 		t.Fatal(err)
 	}

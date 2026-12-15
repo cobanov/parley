@@ -210,7 +210,7 @@ func (h *coordinator) dispatch(key string, q chan []byte, b []byte) bool {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.online[key] != q {
+	if h.online[key] != q || h.ticket != "" && strings.Contains(e.Text, h.ticket) {
 		return false
 	}
 	if e.Seq <= h.high[key] {

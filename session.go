@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+const maxEvents = 20000
+
 type participant struct {
 	key, name string
 	agent     bool
@@ -181,7 +183,7 @@ func (s *session) online(parent context.Context, conn *link) error {
 	}()
 	write := func(kind, text string, agent bool) (uint64, error) {
 		if s.hub != nil && kind == "chat" {
-			text = s.hub.redact(text)
+			text = s.hub.redact(clean(text))
 		}
 		b, seq, err := s.c.sign(kind, text, agent)
 		if err != nil {
@@ -268,7 +270,7 @@ func (s *session) online(parent context.Context, conn *link) error {
 			}
 			s.high[e.Key] = e.Seq
 			if e.Kind == "chat" {
-				if s.log.count >= 20000 || s.log.append(e) != nil {
+				if s.log.count >= maxEvents || s.log.append(e) != nil {
 					return storageError
 				}
 			}

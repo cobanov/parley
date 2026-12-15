@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +18,23 @@ import (
 )
 
 type endpoint struct{ Address, Pin, Token string }
+
+func readEndpoint(path string) (endpoint, error) {
+	var ep endpoint
+	b, err := readPrivate(path, 512)
+	if err != nil {
+		return ep, err
+	}
+	if json.Unmarshal(b, &ep) != nil || !validKey(ep.Pin) || !validKey(ep.Token) {
+		return endpoint{}, unsafeState
+	}
+	addr, err := netip.ParseAddrPort(ep.Address)
+	canonical, _ := json.Marshal(ep)
+	if err != nil || addr.Addr().String() != "127.0.0.1" || addr.Port() == 0 || ep.Address != addr.String() || !bytes.Equal(b, canonical) {
+		return endpoint{}, unsafeState
+	}
+	return ep, nil
+}
 
 func localAPI(ctx context.Context, dir string, s *session) (func(), error) {
 	cert, pin, err := ephemeral()
@@ -28,20 +47,38 @@ func localAPI(ctx context.Context, dir string, s *session) (func(), error) {
 	}
 	ep := endpoint{ln.Addr().String(), pin, b64.EncodeToString(random(32))}
 	path := filepath.Join(dir, "active.json")
-	os.Remove(path) // Only the process holding active.lock may publish a descriptor.
+	// Only the process holding active.lock may replace a stale descriptor.
+	if previous, e := privateStat(path); e == nil {
+		if _, err = readEndpoint(path); err == nil {
+			err = removePrivate(path, previous)
+		}
+	} else if !os.IsNotExist(e) {
+		err = e
+	}
+	if err != nil {
+		ln.Close()
+		return nil, err
+	}
 	b, _ := json.Marshal(ep)
 	if err = writePrivate(path, b); err != nil {
 		ln.Close()
 		return nil, err
 	}
+	published, err := privateStat(path)
+	if err != nil {
+		ln.Close()
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	go serve(ctx, ln, cert, ep.handler(s))
-	return func() { cancel(); os.Remove(path) }, nil
+	return func() { cancel(); removePrivate(path, published) }, nil
 }
 
 func (ep endpoint) handler(s *session) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" || r.Header.Get("Origin") != "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+ep.Token)) != 1 {
+		if r.Method != "POST" || !plainPath(r) || len(r.Header.Values("Origin")) != 0 ||
+			len(r.Header.Values("Authorization")) != 1 || r.URL.Path != "/send" && r.ContentLength != 0 ||
+			subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+ep.Token)) != 1 {
 			http.NotFound(w, r)
 			return
 		}
@@ -107,16 +144,11 @@ func (ep endpoint) handler(s *session) http.Handler {
 }
 
 func command(ctx context.Context, dir, action, text string, out io.Writer) error {
-	b, err := os.ReadFile(filepath.Join(dir, "active.json"))
-	var ep endpoint
-	if err != nil || json.Unmarshal(b, &ep) != nil || !validKey(ep.Pin) || !validKey(ep.Token) {
+	ep, err := readEndpoint(filepath.Join(dir, "active.json"))
+	if err != nil {
 		return offline
 	}
-	addr, err := net.ResolveTCPAddr("tcp", ep.Address)
-	if err != nil || !addr.IP.IsLoopback() {
-		return offline
-	}
-	req, err := http.NewRequestWithContext(ctx, "POST", "https://"+addr.String()+"/"+action, strings.NewReader(text))
+	req, err := http.NewRequestWithContext(ctx, "POST", "https://"+ep.Address+"/"+action, strings.NewReader(text))
 	if err != nil {
 		return offline
 	}

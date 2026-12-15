@@ -1,8 +1,8 @@
-# irm https://room.cobanov.dev/install.ps1 | iex
+# Verify this script against a trusted copy of the release README.
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $version = 'v0.3.1'
+    $version = 'v0.3.2'
     $url = "https://room.cobanov.dev/dl/$version"
     $cpu = $env:PROCESSOR_ARCHITEW6432
     if (!$cpu) { $cpu = $env:PROCESSOR_ARCHITECTURE }
@@ -14,8 +14,10 @@
     $file = "room-windows-$arch.exe"
     $dir = $env:INSTALL_DIR
     if (!$dir) { $dir = Join-Path $env:LOCALAPPDATA 'Programs\room' }
-    if (![IO.Path]::IsPathRooted($dir)) { throw 'INSTALL_DIR must be absolute.' }
-    [void][IO.Directory]::CreateDirectory($dir)
+    if ($dir -notmatch '^[A-Za-z]:[\\/]' -or $dir.Contains(';')) { throw 'INSTALL_DIR must be absolute.' }
+    $dir = [IO.Path]::GetFullPath($dir)
+    $installDir = [IO.Directory]::CreateDirectory($dir)
+    if ($installDir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Choose a local directory without links.' }
     $dest = Join-Path $dir 'room.exe'
     $stamp = Join-Path $dir '.room.sha256'
     foreach ($target in @($dest,$stamp)) {
@@ -26,8 +28,9 @@
             }
         }
     }
-    if (Test-Path -LiteralPath $dest) {
-        if (!(Test-Path -LiteralPath $stamp) -or
+    if ((Test-Path -LiteralPath $dest) -or (Test-Path -LiteralPath $stamp)) {
+        if (!(Test-Path -LiteralPath $dest) -or !(Test-Path -LiteralPath $stamp) -or
+            (Get-Item -Force -LiteralPath $stamp).Length -gt 65 -or
             (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash -ne [IO.File]::ReadAllText($stamp).Trim()) {
             throw "Keeping existing $dest. Rename it or choose another INSTALL_DIR."
         }
@@ -38,15 +41,19 @@
     $pub.Exponent = [Convert]::FromBase64String('AQAB')
     $rsa = [Security.Cryptography.RSA]::Create()
     $rsa.ImportParameters($pub)
+    function Get-RoomFile($name, $path, $limit) {
+        Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 120 "$url/$name" -OutFile $path
+        if ((Get-Item -LiteralPath $path).Length -gt $limit) { throw 'Oversized release file.' }
+    }
     function Verify-RoomFile($name, $path) {
-        Invoke-WebRequest -UseBasicParsing "$url/$name.sig" -OutFile "$tmp.sig"
+        Get-RoomFile "$name.sig" "$tmp.sig" 512
         $ok = $rsa.VerifyData([IO.File]::ReadAllBytes($path),[IO.File]::ReadAllBytes("$tmp.sig"),
             [Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
         if (!$ok) { throw "Invalid signature for $name" }
     }
     try {
         Write-Host "Installing room $version (windows/$arch)"
-        Invoke-WebRequest -UseBasicParsing "$url/SHA256SUMS" -OutFile "$tmp.sums"
+        Get-RoomFile 'SHA256SUMS' "$tmp.sums" 16384
         Verify-RoomFile 'SHA256SUMS' "$tmp.sums"
         $sums = [IO.File]::ReadAllText("$tmp.sums")
         if (($sums -split "`n")[0] -cne "# room $version") { throw 'Wrong release.' }
@@ -54,15 +61,18 @@
         $hits = [regex]::Matches([string]$sums,$pattern)
         if ($hits.Count -ne 1) { throw 'Missing or ambiguous checksum.' }
         $expected = $hits[0].Groups[1].Value
-        Invoke-WebRequest -UseBasicParsing "$url/$file" -OutFile $tmp
+        Get-RoomFile $file $tmp 33554432
         if ((Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash -ne $expected) { throw 'SHA-256 mismatch.' }
         Verify-RoomFile $file $tmp
         if ((& $tmp --version) -ne "room $version") { throw 'Version mismatch.' }
         if ([IO.File]::Exists($dest)) { [IO.File]::Replace($tmp,$dest,"$tmp.old"); [IO.File]::Delete("$tmp.old") }
         else { [IO.File]::Move($tmp,$dest) }
-        [IO.File]::WriteAllText($stamp,$expected)
+        [IO.File]::WriteAllText("$tmp.stamp",$expected)
+        if ([IO.File]::Exists($stamp)) { [IO.File]::Replace("$tmp.stamp",$stamp,"$tmp.previous"); [IO.File]::Delete("$tmp.previous") }
+        else { [IO.File]::Move("$tmp.stamp",$stamp) }
     } finally {
         $rsa.Dispose()
+        [IO.File]::Delete("$tmp.stamp")
         [IO.File]::Delete("$tmp.sig")
         [IO.File]::Delete("$tmp.sums")
         if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }

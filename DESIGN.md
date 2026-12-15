@@ -1,4 +1,4 @@
-# room · v0.3.0 · protocol v2
+# room · v0.3.2 · protocol v2
 
 The room creator is an endpoint and must stay online. The relay pairs
 opaque byte streams. There is no durable server transcript, offline queue,
@@ -61,7 +61,8 @@ bearer token while the terminal is open.
 ## Release trust
 
 An RSA-3072 private key resides in the publisher Mac's Keychain. The separate
-operator command signs the versioned checksums and six artifacts with
+operator command signs six binaries and a versioned manifest covering the
+binaries, installers, documentation and license files with
 RSA PKCS#1 v1.5 and SHA-256. The signer is excluded from the distributed
 application. Only public material is deployed. Binary signatures use
 `.sig` suffixes. A trusted public key has this SHA-256 digest over SPKI DER:
@@ -109,3 +110,45 @@ for capability links. The v1 reusable group key has been retired.
 Default terminal background, neutral text, paired name colors, subtle time.
 Collapse the sidebar on narrow screens. Hide the link on join, after a short
 reveal or on input. Keep plaintext exports explicit.
+
+## Security review · v0.3.2
+
+The [security and hardening checklist](https://github.com/addyosmani/agent-skills/blob/main/skills/security-and-hardening/SKILL.md)
+was applied to these boundaries. Tests use disposable profiles and local fixtures.
+
+| Use | Misuse and asset at risk | Control and residual risk |
+| --- | --- | --- |
+| Join or create | Ambiguous routes, partial upgrades and forged peers can occupy relay state or misdirect a client | Check a canonical route and handshake, limit live state, authenticate the creator inside the tunnel. The relay can deny service. |
+| Speak or delegate | A participant can disguise instructions as chat, add hidden fields, replay a signed message or leak a pasted invitation | Accept the v2 encoding, bind the signer to the connection, check counters and strip recognized secrets. Messages remain untrusted. No legal non-repudiation or verified real names. |
+| Read or send locally | A replacement endpoint could divert an agent, a website could request a transcript | Require a private descriptor, numeric loopback, pinned TLS, the bearer and a single exact POST route. Software running as the user is trusted. |
+| Persist, export or forget | Linked files could expose unrelated data or redirect truncation and deletion | Use a private local profile, check file identity before use and keep journal operations inside the profile. The account and parent directories must remain trusted. |
+| Install or update | An unverified bootstrap, stale artifact or unrelated destination could replace a command | Independently pin the installer, verify version, digest and signatures, reject unsafe destinations. The release machine and user PATH are trusted. |
+
+Names, pseudonymous public keys, timestamps and chat text are sensitive.
+Only the endpoints keep a transcript. A local journal persists until its
+owner runs `room forget ID`. The opt-in memory mode ends with the process.
+Forget cannot revoke other participants' copies, clipboard history, exported
+files, filesystem snapshots, vault backups or data sent to an agent provider.
+The relay keeps routing state in memory only (six hours maximum, one minute
+after the last connection). The application does not keep a central audit
+trail of conversations or control retention by the network provider.
+
+
+## Release checks
+
+The release root owns go.mod and go.sum. Check every change to either file
+and all new build-time commands. There are no package install hooks or code
+generation steps. `make audit` checks the Go version, module consistency,
+cache integrity, known reachable advisories (including tests) and changes to
+the committed dependency files. See [Go module verification](https://go.dev/ref/mod#go-mod-verify)
+and [govulncheck](https://go.dev/doc/security/vuln/). Run `gitleaks git --redact`
+and inspect the staged changes before signing. Scanning cannot certify a
+dependency or rule out an undisclosed flaw.
+
+The hosted relay is a single process with in-memory limits. A full, valid
+connection can still occupy capacity. There is no distributed or per-IP
+admission quota. HTTP paths are exact, responses default to no-store and
+only versioned downloads are cached. There are no browser sessions, remote
+URL fetches by the server, uploads, databases or built-in model calls.
+Self-hosting and LAN use allow a client to connect to a host named by the
+invitation. Check who sent it and which host it uses before joining.

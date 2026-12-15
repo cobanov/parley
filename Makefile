@@ -1,4 +1,9 @@
-.PHONY: build test release
+export GOWORK := off
+export GOFLAGS := -mod=readonly
+targets = room-darwin-amd64 room-darwin-arm64 room-linux-amd64 room-linux-arm64 room-windows-amd64.exe room-windows-arm64.exe
+files = $(targets) LICENSE THIRD-PARTY.txt README.md DESIGN.md install.sh install.ps1
+
+.PHONY: build test audit release
 
 build:
 	CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o bin/room .
@@ -7,7 +12,20 @@ test:
 	go vet ./...
 	go test -race ./...
 
-release:
+audit:
+	@test "$$(go env GOVERSION)" = "go$$(awk '/^go / {print $$2}' go.mod)"
+	go mod tidy -diff
+	go mod verify
+	GOBIN="$(CURDIR)/bin" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+	@set -e; for os in darwin linux windows; do \
+	  for arch in arm64 amd64; do \
+	    echo "Checking $$os/$$arch"; \
+	    GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 ./bin/govulncheck -test ./...; \
+	  done; \
+	done
+	git diff --exit-code HEAD -- go.mod go.sum
+
+release: audit
 	@mkdir -p dist
 	@set -e; for os in darwin linux windows; do \
 	  for arch in arm64 amd64; do \
@@ -16,22 +34,22 @@ release:
 	    GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o dist/$$name .; \
 	  done; \
 	done
-	@cp LICENSE README.md DESIGN.md dist/
+	@cp LICENSE README.md DESIGN.md install.sh install.ps1 dist/
 	@{ cat "$$(go env GOROOT)/LICENSE"; \
 	  go list -m -f '{{.Path}} {{.Dir}}' all | while read -r mod dir; do \
 	    if [ "$$mod" != room ] && [ -n "$$dir" ]; then \
 	      for f in "$$dir"/LICENSE*; do printf '\n\n%s\n\n' "$$mod"; cat "$$f"; done; \
 	    fi; \
 	  done; } > dist/THIRD-PARTY.txt
-	@cd dist && shasum -a 256 room-* LICENSE *.md THIRD-PARTY.txt > SHA256SUMS
+	@cd dist && shasum -a 256 $(files) > SHA256SUMS
 
 .PHONY: site
-site: build release
+site: test build release
 	@set -e; version=$$(./bin/room --version | cut -d' ' -f2); \
 	grep -Fq "version=$$version" install.sh; grep -Fq "'$$version'" install.ps1; \
-	out=bin/site/dl/$$version; mkdir -p "$$out"; \
-	cp dist/room-* dist/LICENSE dist/THIRD-PARTY.txt "$$out/"; \
+	out=bin/site/dl/$$version; mkdir -p bin/site/dl; mkdir "$$out"; \
+	cp $(addprefix dist/,$(files)) "$$out/"; \
 	cp install.sh install.ps1 bin/site/; \
-	(cd "$$out" && { echo "# room $$version"; shasum -a 256 room-*-amd64 room-*-arm64 room-*.exe LICENSE THIRD-PARTY.txt; } > SHA256SUMS); \
+	(cd "$$out" && { echo "# room $$version"; shasum -a 256 $(files); } > SHA256SUMS); \
 	go run ./internal/sign "$$out"; \
 	for f in "$$out"/*.sig; do openssl dgst -sha256 -verify release.pem -signature "$$f" "$${f%.sig}"; done

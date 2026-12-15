@@ -21,54 +21,84 @@ func account(base string) string {
 	return digest([]byte(filepath.Join(dir, filepath.Base(base))))
 }
 
-func historyKey(base string, create bool) ([]byte, error) {
-	id := account(base)
-	old, err := os.ReadFile(base + ".key")
-	legacy := err == nil
-	if legacy && len(old) != 32 || err != nil && !os.IsNotExist(err) {
+func legacyKey(base string) ([]byte, error) {
+	b, err := readPrivate(base+".key", 32)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil || len(b) != 32 {
 		return nil, vaultError
 	}
+	return b, nil
+}
+
+// Never replace a missing key for a journal that already exists.
+func historyKey(base string, create bool) ([]byte, error) {
+	id := account(base)
 	stored, err := keyring.Get(keyService, id)
-	if errors.Is(err, keyring.ErrNotFound) {
-		if !legacy {
-			if !create {
-				return nil, vaultError
-			}
-			if _, err := os.Stat(base + ".log"); !os.IsNotExist(err) {
-				return nil, vaultError
-			}
-			old = random(32)
-		}
-		if err := keyring.Set(keyService, id, b64.EncodeToString(old)); err != nil {
+	if errors.Is(err, keyring.ErrNotFound) && create {
+		if _, err := os.Lstat(base + ".log"); !os.IsNotExist(err) {
 			return nil, vaultError
 		}
-		stored, err = keyring.Get(keyService, id)
-		if err != nil || !equal(stored, b64.EncodeToString(old)) {
-			return nil, vaultError
+		key := random(32)
+		if err := storeKey(id, key); err != nil {
+			return nil, err
 		}
+		return key, nil
 	}
 	if err != nil || !validKey(stored) {
 		return nil, vaultError
 	}
-	// Never remove the legacy file before a successful read-back and comparison.
-	if legacy {
-		if !equal(stored, b64.EncodeToString(old)) {
-			return nil, vaultError
-		}
-		if err := os.Remove(base + ".key"); err != nil && !os.IsNotExist(err) {
-			return nil, err
-		}
-	}
 	return b64.DecodeString(stored)
 }
 
-func deleteKey(base string) error {
-	err := keyring.Delete(keyService, account(base))
-	if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+func storeKey(id string, key []byte) error {
+	encoded := b64.EncodeToString(key)
+	if keyring.Set(keyService, id, encoded) != nil {
 		return vaultError
 	}
-	if err = os.Remove(base + ".key"); err != nil && !os.IsNotExist(err) {
+	check, err := keyring.Get(keyService, id)
+	if err != nil || !equal(check, encoded) {
+		return vaultError
+	}
+	return nil
+}
+
+func migrateKey(base string, key []byte) error {
+	st, err := privateStat(base + ".key")
+	if err != nil {
 		return err
+	}
+	old, err := legacyKey(base)
+	if err != nil || !equal(string(old), string(key)) {
+		return vaultError
+	}
+	id := account(base)
+	stored, err := keyring.Get(keyService, id)
+	if errors.Is(err, keyring.ErrNotFound) {
+		if err := storeKey(id, key); err != nil {
+			return err
+		}
+	} else if err != nil || !equal(stored, b64.EncodeToString(key)) {
+		return vaultError
+	}
+	return removePrivate(base+".key", st)
+}
+
+func deleteKey(base string) error {
+	legacy, err := privateStat(base + ".key")
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if legacy != nil && legacy.Size() != 32 {
+		return unsafeState
+	}
+	err = keyring.Delete(keyService, account(base))
+	if err != nil && (!errors.Is(err, keyring.ErrNotFound) || legacy == nil) {
+		return vaultError
+	}
+	if legacy != nil {
+		return removePrivate(base+".key", legacy)
 	}
 	return nil
 }

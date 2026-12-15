@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ed25519"
@@ -11,8 +12,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -26,10 +29,10 @@ const domain = "room/v2/"
 var b64 = base64.RawURLEncoding.Strict()
 var badInvite = errors.New("invalid invitation")
 var badFrame = errors.New("invalid frame")
-var validHost = regexp.MustCompile(`^[A-Za-z0-9.:\[\]-]+$`).MatchString
+var hostLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`).MatchString
 var validID = regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString
 var validName = regexp.MustCompile(`^[\pL\pN][\pL\pN._-]{0,15}$`).MatchString
-var linkPattern = regexp.MustCompile(`(?i)/r/[a-f0-9]{32}#(?:v2\.)?[a-z0-9_-]{43}(\.[a-z0-9_-]{43}){0,2}`)
+var linkPattern = regexp.MustCompile(`(?i)(?:/r/[a-f0-9]{32}#(?:v2\.)?|#?v2\.)[a-z0-9_-]{43}(\.[a-z0-9_-]{43}){0,2}`)
 
 func random(n int) []byte { b := make([]byte, n); rand.Read(b); return b }
 
@@ -48,6 +51,31 @@ func (i invite) link() string {
 	return s
 }
 
+func validHost(u *url.URL) bool {
+	name, port := u.Hostname(), u.Port()
+	if name == "" || len(name) > 253 || strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	if port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 || port[0] == '0' {
+			return false
+		}
+	}
+	if ip, err := netip.ParseAddr(name); err == nil {
+		return ip.Zone() == "" && ip.Is6() == strings.HasPrefix(u.Host, "[")
+	}
+	if strings.ContainsAny(u.Host, "[]") {
+		return false
+	}
+	for _, label := range strings.Split(strings.TrimSuffix(name, "."), ".") {
+		if !hostLabel(label) {
+			return false
+		}
+	}
+	return true
+}
+
 func parseInvite(s string) (invite, error) {
 	if len(s) > 512 {
 		return invite{}, badInvite
@@ -64,7 +92,7 @@ func parseInvite(s string) (invite, error) {
 	if len(f) == 4 {
 		i.pin = f[3]
 	}
-	if !validHost(i.host) || !validID(i.id) || !validKey(i.secret) || !validKey(i.identity) || i.id != roomID(i.identity) || (i.pin != "" && !validKey(i.pin)) || i.link() != s {
+	if !validHost(u) || !validID(i.id) || !validKey(i.secret) || !validKey(i.identity) || i.id != roomID(i.identity) || (i.pin != "" && !validKey(i.pin)) || i.link() != s {
 		return invite{}, badInvite
 	}
 	return i, nil
@@ -103,8 +131,14 @@ func clean(s string) string {
 	}, s)
 }
 
+func redactLinks(s string) string { return linkPattern.ReplaceAllString(s, "[redacted]") }
+
 func (i invite) safe(s string) string {
-	return strings.ReplaceAll(linkPattern.ReplaceAllString(clean(s), "/r/[redacted]"), i.secret, "[redacted]")
+	s = redactLinks(clean(s))
+	if i.secret == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, i.secret, "[redacted]")
 }
 
 type event struct {
@@ -170,11 +204,17 @@ func (c *codec) verify(b []byte) (event, error) {
 	aad := []byte(domain + c.inv.id)
 
 	const n = ed25519.SignatureSize
-	if len(b) <= n {
+	if len(b) <= n || len(b) > maxFrame {
 		return event{}, badFrame
 	}
 	var e event
 	if json.Unmarshal(b[n:], &e) != nil || !e.valid() {
+		return event{}, badFrame
+	}
+	// The v2 encoder emits a single Go JSON representation. Reject duplicate
+	// keys, ignored extension fields and alternate encodings before fan-out.
+	canonical, err := json.Marshal(e)
+	if err != nil || !bytes.Equal(canonical, b[n:]) {
 		return event{}, badFrame
 	}
 	pub, _ := b64.DecodeString(e.Key)

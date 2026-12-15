@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"net"
 	"net/http"
@@ -124,10 +125,42 @@ func (r *relay) pair(ch *channel, p *peer) {
 	ch.waiting = append(ch.waiting, p)
 }
 
+// Keep invalid upgrades out of the room table. Preserve HTTP 403 for a
+// well-formed request refused by admit, which stops client retries.
+func validUpgrade(req *http.Request) bool {
+	h := req.Header
+	if req.Method != "GET" || !req.ProtoAtLeast(1, 1) || !plainPath(req) || req.ContentLength != 0 || len(h.Values("Origin")) != 0 {
+		return false
+	}
+	for _, name := range []string{"Room-Access", "Room-Owner", "Room-Create", "Room-Version", "Sec-WebSocket-Key", "Sec-WebSocket-Version", "Upgrade"} {
+		if len(h.Values(name)) > 1 {
+			return false
+		}
+	}
+	if len(h.Values("Room-Create")) != 0 && h.Get("Room-Create") != "1" {
+		return false
+	}
+	if len(h.Values("Room-Owner")) != 0 && !validKey(h.Get("Room-Owner")) {
+		return false
+	}
+	key, err := base64.StdEncoding.Strict().DecodeString(h.Get("Sec-WebSocket-Key"))
+	if err != nil || len(key) != 16 || h.Get("Sec-WebSocket-Version") != "13" || !strings.EqualFold(h.Get("Upgrade"), "websocket") {
+		return false
+	}
+	for _, v := range h.Values("Connection") {
+		for part := range strings.SplitSeq(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), "upgrade") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	id := strings.TrimPrefix(req.URL.Path, "/r/")
 	token, owner := req.Header.Get("Room-Access"), req.Header.Get("Room-Owner")
-	if req.Header.Get("Room-Version") != "2" || !strings.HasPrefix(req.URL.Path, "/r/") || !validID(id) || !validKey(token) || (owner != "" && !validKey(owner)) || req.Header.Get("Origin") != "" || !strings.EqualFold(req.Header.Get("Upgrade"), "websocket") {
+	if !validUpgrade(req) || req.Header.Get("Room-Version") != "2" || !strings.HasPrefix(req.URL.Path, "/r/") || !validID(id) || !validKey(token) {
 		http.NotFound(w, req)
 		return
 	}
@@ -141,7 +174,8 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	ctx, stop := context.WithCancel(req.Context())
 	defer stop()
 	p := &peer{host: owner != "", stop: stop, paired: make(chan *peer, 1)}
-	ch := r.admit(id, token, owner, req.Header.Get("Room-Create") == "1", p)
+	create := req.Header.Get("Room-Create") == "1"
+	ch := r.admit(id, token, owner, create, p)
 	if ch == nil {
 		w.WriteHeader(403)
 		return
@@ -149,6 +183,9 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	defer r.leave(id, ch, p)
 	c, err := websocket.Accept(w, req, nil)
 	if err != nil {
+		if create {
+			r.expire(id, ch, false)
+		}
 		return
 	}
 	defer c.CloseNow()

@@ -18,14 +18,16 @@ func TestVaultMigration(t *testing.T) {
 	base := filepath.Join(t.TempDir(), invitation(t).id)
 	old := random(32)
 	must(t, writePrivate(base+".key", old))
+	must(t, writePrivate(base+".log", nil))
 	keyring.MockInitWithError(errors.New("locked"))
-	if _, err := historyKey(base, true); err == nil {
+	if err := migrateKey(base, old); err == nil {
 		t.Fatal("accepted inaccessible vault")
 	}
 	if _, err := os.Stat(base + ".key"); err != nil {
 		t.Fatal("legacy key lost")
 	}
 	keyring.MockInit()
+	must(t, migrateKey(base, old))
 	key, err := historyKey(base, false)
 	must(t, err)
 	if !equal(string(key), string(old)) {
@@ -38,7 +40,7 @@ func TestVaultMigration(t *testing.T) {
 	if _, err = historyKey(base, false); err == nil {
 		t.Fatal("deleted key recovered")
 	}
-	must(t, writePrivate(base+".log", []byte("existing")))
+
 	if _, err = historyKey(base, true); err == nil {
 		t.Fatal("recreated lost key")
 	}

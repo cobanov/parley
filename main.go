@@ -17,7 +17,7 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "v0.3.1"
+const version = "v0.3.2"
 const publicRelay = "room.cobanov.dev"
 
 var usage = errors.New(`room · encrypted terminal chat

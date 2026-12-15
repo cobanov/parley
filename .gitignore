@@ -3,3 +3,14 @@
 /room
 /room.exe
 /room-*.md
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+!/release.pem
+*.p12
+*.pfx
+*.log
+active.json
+active.lock

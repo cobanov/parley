@@ -39,20 +39,30 @@ func stateDir() (string, error) {
 		return "", err
 	}
 	st, err := os.Lstat(dir)
-	if err != nil || !st.IsDir() || (runtime.GOOS != "windows" && st.Mode().Perm()&0077 != 0) {
+	if err != nil || !st.IsDir() || !privateOwner(st) {
 		return "", errors.New("use a private state directory (0700)")
 	}
-	return dir, nil
+	return filepath.EvalSymlinks(dir)
 }
 
 func acquire(dir string) (*flock.Flock, error) {
-	f := flock.New(filepath.Join(dir, "active.lock"))
+	path := filepath.Join(dir, "active.lock")
+	before, err := privateStat(path)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	f := flock.New(path)
 	ok, err := f.TryLock()
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, errors.New("close the active room first or use another ROOM_HOME")
+	}
+	after, err := f.Stat()
+	if err != nil || !after.Mode().IsRegular() || !privateOwner(after) || before != nil && !os.SameFile(before, after) {
+		f.Close()
+		return nil, unsafeState
 	}
 	return f, nil
 }
@@ -62,12 +72,15 @@ func writePrivate(path string, b []byte) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(b)
+	created, err := f.Stat()
+	if err == nil {
+		_, err = f.Write(b)
+	}
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
-		os.Remove(path)
+		removePrivate(path, created)
 	}
 	return err
 }
@@ -105,13 +118,25 @@ func history(dir, id string, live bool) (*journal, []event, error) {
 	if live && os.Getenv("ROOM_HISTORY") == "memory" {
 		return &journal{id: id}, nil, nil
 	}
-	key, err := historyKey(base, live)
+	_, logErr := privateStat(base + ".log")
+	if logErr != nil && (!live || !os.IsNotExist(logErr)) {
+		return nil, nil, logErr
+	}
+	legacy, err := legacyKey(base)
+	if err != nil {
+		return nil, nil, err
+	}
+	if legacy != nil && logErr != nil {
+		return nil, nil, logErr
+	}
+	key := legacy
+	if key == nil {
+		key, err = historyKey(base, live)
+	}
 	if live && errors.Is(err, vaultError) {
 		// A fresh room can operate without persistence. Never replace a missing
 		// journal key, and never write raw keys on a headless system.
-		_, logErr := os.Stat(base + ".log")
-		_, keyErr := os.Stat(base + ".key")
-		if os.IsNotExist(logErr) && os.IsNotExist(keyErr) {
+		if os.IsNotExist(logErr) {
 			return &journal{id: id}, nil, nil
 		}
 	}
@@ -120,9 +145,11 @@ func history(dir, id string, live bool) (*journal, []event, error) {
 	}
 	flags := os.O_RDONLY
 	if live {
-		flags = os.O_CREATE | os.O_RDWR | os.O_APPEND
+		// The active profile lock enforces a single writer. Append-only
+		// handles on Windows do not permit torn-tail truncation.
+		flags = os.O_CREATE | os.O_RDWR
 	}
-	f, err := os.OpenFile(base+".log", flags, 0600)
+	f, err := openPrivate(base+".log", flags)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -130,16 +157,12 @@ func history(dir, id string, live bool) (*journal, []event, error) {
 	var events []event
 	r := bufio.NewReaderSize(f, 64<<10)
 	var offset int64
+	var torn bool
 	for {
 		line, err := r.ReadSlice('\n')
 		if err == io.EOF {
 			// A crash may leave only a prefix of the final encrypted record.
-			if live && len(line) > 0 {
-				if err = f.Truncate(offset); err != nil {
-					f.Close()
-					return nil, nil, err
-				}
-			}
+			torn = len(line) > 0
 			break
 		}
 		var e event
@@ -157,9 +180,34 @@ func history(dir, id string, live bool) (*journal, []event, error) {
 			f.Close()
 			return nil, nil, errors.New("corrupt local history")
 		}
+		if j.count >= maxEvents {
+			f.Close()
+			return nil, nil, errors.New("local history limit exceeded")
+		}
+		e.Text = redactLinks(e.Text)
 		events = append(events, e)
 		j.count++
 		offset += int64(len(line))
+	}
+	// Check the entire journal before migrating a legacy key or repairing its tail.
+	if legacy != nil {
+		if torn && j.count == 0 {
+			f.Close()
+			return nil, nil, errors.New("incomplete legacy history")
+		}
+		if err := migrateKey(base, legacy); err != nil {
+			f.Close()
+			return nil, nil, err
+		}
+	}
+	if live && torn {
+		if err = f.Truncate(offset); err == nil {
+			_, err = f.Seek(offset, io.SeekStart)
+		}
+		if err != nil {
+			f.Close()
+			return nil, nil, err
+		}
 	}
 	return j, events, nil
 }
@@ -171,10 +219,18 @@ func listHistory(dir string, w io.Writer) error {
 	}
 	for _, f := range files {
 		if id, ok := strings.CutSuffix(f.Name(), ".log"); ok && validID(id) {
-			if _, err := os.Stat(filepath.Join(dir, id+".key")); err == nil {
-				if _, err = historyKey(filepath.Join(dir, id), false); err != nil {
+			base := filepath.Join(dir, id)
+			if _, err := privateStat(base + ".log"); err != nil {
+				return err
+			}
+			if _, err := privateStat(base + ".key"); err == nil {
+				j, _, err := history(dir, id, false)
+				if err != nil {
 					return err
 				}
+				j.file.Close()
+			} else if !os.IsNotExist(err) {
+				return err
 			}
 			if _, err = fmt.Fprintln(w, id); err != nil {
 				return err
@@ -194,10 +250,14 @@ func forget(dir, id string) error {
 	}
 	defer lock.Close()
 	base := filepath.Join(dir, id)
+	log, err := privateStat(base + ".log")
+	if err != nil {
+		return err
+	}
 	if err = deleteKey(base); err != nil {
 		return err
 	}
-	return os.Remove(base + ".log")
+	return removePrivate(base+".log", log)
 }
 
 func escapeMarkdown(s string) string {
@@ -222,7 +282,7 @@ func markdown(id string, events []event) []byte {
 			fmt.Fprintf(&b, "\n%s\n", d)
 		}
 		fmt.Fprintf(&b, "\n## %s · %s · %s\n\n", escapeMarkdown(e.label()), t.Format(time.TimeOnly), short(e.Key))
-		for _, line := range strings.Split(e.Text, "\n") {
+		for _, line := range strings.Split(redactLinks(e.Text), "\n") {
 			fmt.Fprintln(&b, "> "+escapeMarkdown(line))
 		}
 	}
