@@ -106,19 +106,10 @@ func (s *session) dial(ctx context.Context, first bool) (*link, error) {
 			conn.CloseNow()
 		}
 	}()
-	cfg := &tls.Config{
-		MinVersion: tls.VersionTLS13, SessionTicketsDisabled: true,
-		Certificates: []tls.Certificate{s.c.cert},
-		// The creator is authenticated by the exact certificate digest supplied
-		// out of band. A Web PKI certificate from the relay is never sufficient.
-		InsecureSkipVerify: true,
-		VerifyConnection: func(cs tls.ConnectionState) error {
-			if len(cs.PeerCertificates) != 1 || digest(cs.PeerCertificates[0].Raw) != i.identity {
-				return handshakeError
-			}
-			return nil
-		},
-	}
+	// Authenticate the creator independently of the relay's certificate.
+	cfg := pinnedTLS(i.identity, handshakeError)
+	cfg.SessionTicketsDisabled = true
+	cfg.Certificates = []tls.Certificate{s.c.cert}
 	l, err := inner(ctx, conn, cfg, false)
 	if err != nil {
 		return nil, err
@@ -236,8 +227,12 @@ func (h *coordinator) dispatch(key string, q chan []byte, b []byte) bool {
 
 func (h *coordinator) servePeer(ctx context.Context, ws *websocket.Conn) {
 	defer ws.CloseNow()
-	cfg := &tls.Config{MinVersion: tls.VersionTLS13, SessionTicketsDisabled: true,
-		Certificates: []tls.Certificate{*h.codec.inv.owner}, ClientAuth: tls.RequireAnyClientCert}
+	cfg := &tls.Config{
+		MinVersion:             tls.VersionTLS13,
+		SessionTicketsDisabled: true,
+		Certificates:           []tls.Certificate{*h.codec.inv.owner},
+		ClientAuth:             tls.RequireAnyClientCert,
+	}
 	l, err := inner(ctx, ws, cfg, true)
 	if err != nil {
 		return
