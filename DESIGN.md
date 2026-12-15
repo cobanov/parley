@@ -51,27 +51,30 @@ reveal or on input. Keep plaintext exports explicit.
   offers [XChaCha20-Poly1305](https://doc.libsodium.org/secret-key_cryptography/aead).
   Prefer Go's standard [crypto module](https://go.dev/doc/security/fips140)
   to avoid a C dependency. No validation or audit of this application is implied.
-* Link leak: 32 random bytes in the [fragment](https://www.rfc-editor.org/rfc/rfc3986#section-3.5)
+* The 32 random bytes in the [fragment](https://www.rfc-editor.org/rfc/rfc3986#section-3.5)
   are a bearer secret. Parse locally, rebuild a clean WSS URL, reject redirects.
   [HKDF-SHA256](https://pkg.go.dev/crypto/hkdf) derives independent admission
-  and encryption keys scoped to the room ID. Relay sees the admission token.
+  and encryption keys scoped to the room ID. The public ID is a truncated
+  SHA-256 commitment to the secret, so a different key cannot simply select
+  an existing local journal. The relay sees the admission token.
   A holder may join, forward, send and decrypt captured traffic including earlier
   messages. No backfill. Use a fresh room to change membership. Expiry (six
   hours or after 60 seconds empty on the hosted relay) limits honest routing,
   never cryptographic access. Do not open in browsers or paste into logs.
-* Malicious relay: sees IPs, room IDs, admission, timing, sizes and connections.
-  Can omit, split, delay, replay or reorder, but lacks the content key.
+* An external relay sees IPs, room IDs, admission, timing, sizes and connections.
+  It can omit, split, delay, replay or reorder traffic. It lacks the content key. The embedded relay shares an address space
+  with the creator, so that whole process is a trusted participant.
   [AES-256-GCM with random nonces](https://pkg.go.dev/crypto/cipher#NewGCMWithRandomNonce)
   binds version and room. Stay well under 2^32 frames per key. An honest relay
   serializes broadcasts including sender echoes. No offline queue, retry or consensus.
-* Malicious member: shared AEAD alone permits impersonation. Each TUI creates
+* Shared AEAD alone lets a malicious member impersonate other senders. Each TUI creates
   an ephemeral [Ed25519](https://pkg.go.dev/crypto/ed25519) key and signs
   room-scoped events inside encryption. Full public key identifies a session.
   Short labels are hints. Names can collide, roles are self-asserted, neither
   proves a person or a model. Per-key increasing counters reject repeats during
   reconnect. Persist chat high-water marks locally. Fresh clients cannot recognize
   all older frames. Presence is advisory.
-* Local exposure: per-room encrypted append-only lines avoid SQLite, permit
+* Per-room encrypted append-only lines avoid SQLite, permit
   independent deletion and keep the relay stateless. Use an independent random
   key in a separate user-private file. This protects a leaked journal alone.
   The OS account, filesystem permissions and disk encryption are trusted.

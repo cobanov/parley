@@ -1,0 +1,65 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"io"
+	"log"
+	"math/big"
+	"net"
+	"net/http"
+	"time"
+)
+
+func digest(der []byte) string { d := sha256.Sum256(der); return b64.EncodeToString(d[:]) }
+
+func ephemeral() (tls.Certificate, string, error) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return tls.Certificate{}, "", err
+	}
+	t := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(8 * time.Hour), KeyUsage: x509.KeyUsageDigitalSignature}
+	der, err := x509.CreateCertificate(rand.Reader, t, t, pub, priv)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: priv}, digest(der), err
+}
+
+func client(pin string) *http.Client {
+	cfg := &tls.Config{MinVersion: tls.VersionTLS13}
+	if pin != "" {
+		// A self-signed endpoint is authenticated by the entire DER digest from
+		// the invitation or private descriptor. Never fall back to an unpinned dial.
+		cfg.InsecureSkipVerify = true
+		cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) != 1 || digest(cs.PeerCertificates[0].Raw) != pin {
+				return errors.New("certificate mismatch")
+			}
+			return nil
+		}
+	}
+	return &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig:        cfg,
+			TLSHandshakeTimeout:    5 * time.Second,
+			ResponseHeaderTimeout:  9 * time.Second,
+			DisableKeepAlives:      true,
+			DisableCompression:     true,
+			MaxResponseHeaderBytes: 16 << 10,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+func serve(ctx context.Context, ln net.Listener, cert tls.Certificate, h http.Handler) error {
+	s := http.Server{Handler: h, ReadHeaderTimeout: 4 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 4096, ErrorLog: log.New(io.Discard, "", 0), BaseContext: func(net.Listener) context.Context { return ctx }}
+	go func() { <-ctx.Done(); s.Close() }()
+	err := s.Serve(tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}))
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
