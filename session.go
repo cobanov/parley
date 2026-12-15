@@ -69,7 +69,13 @@ func openRoom(ctx context.Context, dir string, i invite, name string, create boo
 	if !create {
 		i.owner = nil
 	}
-	s := &session{c: newCodec(i, name), send: make(chan request), done: make(chan struct{}), high: map[string]uint64{}, changed: make(chan struct{})}
+	s := &session{
+		c:       newCodec(i, name),
+		send:    make(chan request),
+		done:    make(chan struct{}),
+		high:    make(map[string]uint64),
+		changed: make(chan struct{}),
+	}
 	ctx, stop := context.WithTimeout(ctx, lifetime)
 	if create {
 		if i.owner == nil {
@@ -99,7 +105,10 @@ func openRoom(ctx context.Context, dir string, i invite, name string, create boo
 		s.high[e.Key] = max(s.high[e.Key], e.Seq)
 	}
 	s.state("Connected")
-	go func() { defer stop(); s.run(ctx, conn) }()
+	go func() {
+		defer stop()
+		s.run(ctx, conn)
+	}()
 	return s, nil
 }
 
@@ -168,130 +177,156 @@ func (s *session) run(ctx context.Context, conn *link) {
 	}
 }
 
-// The only writer of the signing counter, replay state and journal.
+func (conn *link) readMessages(ctx context.Context, incoming chan<- []byte) {
+	defer close(incoming)
+	for {
+		frame, err := conn.receive()
+		if err != nil {
+			return
+		}
+		select {
+		case incoming <- frame:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+type measurement struct {
+	elapsed time.Duration
+	err     error
+}
+
+func (conn *link) measure(ctx context.Context, measured chan<- measurement) {
+	start := time.Now()
+	timeout, stop := context.WithTimeout(ctx, 4*time.Second)
+	defer stop()
+	err := conn.Ping(timeout)
+	select {
+	case measured <- measurement{time.Since(start), err}:
+	case <-ctx.Done():
+	}
+}
+
+func (s *session) updatePresence(latency time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.latency = latency
+	for key, person := range s.people {
+		if time.Since(person.seen) > 38*time.Second {
+			delete(s.people, key)
+		}
+	}
+	s.notify()
+}
+
+// Persist a chat before exposing it to the TUI, agents or a waiting sender.
+func (s *session) record(e event) error {
+	s.high[e.Key] = e.Seq
+	if e.Kind == "chat" && (s.log.count >= maxEvents || s.log.append(e) != nil) {
+		return storageError
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e.Kind == "bye" {
+		delete(s.people, e.Key)
+	} else {
+		hasAgent := s.people[e.Key].agent || e.Agent
+		s.people[e.Key] = participant{e.Key, e.Name, hasAgent, time.Now()}
+	}
+	if e.Kind == "chat" {
+		s.events = append(s.events, e)
+	}
+	s.notify()
+	return nil
+}
+
+func (s *session) writeEvent(conn *link, kind, text string, agent bool) (uint64, error) {
+	if s.hub != nil && kind == "chat" {
+		text = s.hub.redact(clean(text))
+	}
+	frame, seq, err := s.c.sign(kind, text, agent)
+	if err != nil {
+		return 0, err
+	}
+	return seq, conn.send(frame)
+}
+
+func (s *session) sendChat(conn *link, req request, pending map[uint64]chan error) error {
+	if len(pending) >= 64 {
+		req.result <- errors.New("too many outstanding sends")
+		return nil
+	}
+	seq, err := s.writeEvent(conn, "chat", req.text, req.agent)
+	switch {
+	case err == nil:
+		pending[seq] = req.result
+	case seq == 0:
+		req.result <- err // Validation failed before any bytes were sent.
+	default:
+		req.result <- uncertain
+		return err
+	}
+	return nil
+}
+
+// One goroutine owns the signing counter, replay state and journal.
+// Each pending send completes only after we record its signed echo.
 func (s *session) online(parent context.Context, conn *link) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	incoming := make(chan []byte)
-	go func() {
-		defer close(incoming)
-		for {
-			b, err := conn.receive()
-			if err != nil {
-				return
-			}
-			select {
-			case incoming <- b:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	write := func(kind, text string, agent bool) (uint64, error) {
-		if s.hub != nil && kind == "chat" {
-			text = s.hub.redact(clean(text))
-		}
-		b, seq, err := s.c.sign(kind, text, agent)
-		if err != nil {
-			return 0, err
-		}
-		return seq, conn.send(b)
-	}
-	pending := map[uint64]chan error{}
+	go conn.readMessages(ctx, incoming)
+	pending := make(map[uint64]chan error)
 	defer func() {
 		for _, result := range pending {
 			result <- uncertain
 		}
 	}()
-	if _, err := write("hello", "", false); err != nil {
+
+	if _, err := s.writeEvent(conn, "hello", "", false); err != nil {
 		return err
 	}
 	tick := time.NewTicker(12 * time.Second)
 	defer tick.Stop()
-	type measurement struct {
-		elapsed time.Duration
-		err     error
-	}
 	measured := make(chan measurement, 1)
-	ping := func() {
-		start := time.Now()
-		timeout, stop := context.WithTimeout(ctx, 4*time.Second)
-		defer stop()
-		err := conn.Ping(timeout)
-		select {
-		case measured <- measurement{time.Since(start), err}:
-		case <-ctx.Done():
-		}
-	}
-	go ping()
+	go conn.measure(ctx, measured)
 	var lastReply time.Time
+
 	for {
 		select {
 		case <-parent.Done():
-			write("bye", "", false)
+			s.writeEvent(conn, "bye", "", false)
 			return nil
 		case sample := <-measured:
 			if sample.err != nil {
 				return sample.err
 			}
-			s.mu.Lock()
-			s.latency = sample.elapsed
-			for k, v := range s.people {
-				if time.Since(v.seen) > 38*time.Second {
-					delete(s.people, k)
-				}
-			}
-			s.notify()
-			s.mu.Unlock()
+			s.updatePresence(sample.elapsed)
 		case <-tick.C:
-			if _, err := write("here", "", false); err != nil {
+			if _, err := s.writeEvent(conn, "here", "", false); err != nil {
 				return err
 			}
-			go ping()
+			go conn.measure(ctx, measured)
 		case req := <-s.send:
-			if len(pending) >= 64 {
-				req.result <- errors.New("too many outstanding sends")
-				continue
-			}
-			seq, err := write("chat", req.text, req.agent)
-			if err != nil {
-				if seq == 0 {
-					req.result <- err
-					continue
-				}
-				req.result <- uncertain
+			if err := s.sendChat(conn, req, pending); err != nil {
 				return err
 			}
-			pending[seq] = req.result
-		case data, ok := <-incoming:
+		case frame, ok := <-incoming:
 			if !ok {
 				return offline
 			}
-			e, err := s.c.verify(data)
+			e, err := s.c.verify(frame)
 			if err != nil || s.high[e.Key] >= e.Seq {
 				continue
 			}
 			if _, known := s.high[e.Key]; !known && len(s.high) >= 4096 && e.Key != s.c.key {
 				continue
 			}
-			s.high[e.Key] = e.Seq
-			if e.Kind == "chat" {
-				if s.log.count >= maxEvents || s.log.append(e) != nil {
-					return storageError
-				}
+			if err := s.record(e); err != nil {
+				return err
 			}
-			s.mu.Lock()
-			if e.Kind == "bye" {
-				delete(s.people, e.Key)
-			} else {
-				p := s.people[e.Key]
-				s.people[e.Key] = participant{e.Key, e.Name, p.agent || e.Agent, time.Now()}
-			}
-			if e.Kind == "chat" {
-				s.events = append(s.events, e)
-			}
-			s.notify()
-			s.mu.Unlock()
 			if e.Key == s.c.key {
 				if result := pending[e.Seq]; result != nil {
 					result <- nil
@@ -299,7 +334,7 @@ func (s *session) online(parent context.Context, conn *link) error {
 				}
 			} else if e.Kind == "hello" && time.Since(lastReply) > time.Second {
 				lastReply = time.Now()
-				if _, err = write("here", "", false); err != nil {
+				if _, err := s.writeEvent(conn, "here", "", false); err != nil {
 					return err
 				}
 			}
