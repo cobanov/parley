@@ -34,7 +34,9 @@ release: audit
 	    GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o dist/$$name .; \
 	  done; \
 	done
-	@cp LICENSE README.md DESIGN.md install.sh install.ps1 dist/
+	@cp LICENSE DESIGN.md install.sh install.ps1 dist/
+	# The standalone download has no repository artwork.
+	@sed '1s|^# <picture>.*</picture>$$|# Parley|' README.md > dist/README.md
 	@{ cat "$$(go env GOROOT)/LICENSE"; \
 	  go list -m -f '{{.Path}} {{.Dir}}' all | while read -r mod dir; do \
 	    if [ "$$mod" != parley ] && [ -n "$$dir" ]; then \

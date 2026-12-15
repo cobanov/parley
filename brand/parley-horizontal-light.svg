@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 995 256" width="995" height="256" role="img" aria-label="Parley">
+<title>Parley</title>
+<g transform="translate(0 24.32) scale(.81)">
+<path fill="#211D2D" d="M116 16C58 16 16 62 16 128V184H116V88H68C76 65 94 54 116 52Z"/>
+<path fill="#CF392B" transform="rotate(180 128 128)" d="M116 16C58 16 16 62 16 128V184H116V88H68C76 65 94 54 116 52Z"/>
+</g>
+<g transform="translate(259 63) scale(1.28)">
+<g fill-rule="evenodd">
+<path fill="#211D2D" transform="translate(0 0)" d="M0 2H25V15C32 5 44 0 57 0C84 0 105 21 105 51C105 81 84 102 57 102C44 102 33 97 26 88V127L0 142ZM25 51C25 68 36 80 52 80C68 80 79 68 79 51C79 34 68 22 52 22C36 22 25 34 25 51Z"/>
+<path fill="#211D2D" transform="translate(116 0)" d="M0 51C0 21 21 0 48 0C61 0 73 5 80 15V2H105V100H80V87C73 97 61 102 48 102C21 102 0 81 0 51ZM26 51C26 68 37 80 53 80C69 80 80 68 80 51C80 34 69 22 53 22C37 22 26 34 26 51Z"/>
+<path fill="#211D2D" transform="translate(239 0)" d="M0 2H25V20C31 6 43 0 59 0V26H53C34 26 26 38 26 56V100H0Z"/>
+<path fill="#211D2D" transform="translate(313 0)" d="M0 -35H26V100H0Z"/>
+<path fill="#211D2D" transform="translate(355 0)" d="M100 59H26C29 74 39 81 53 81C63 81 71 77 76 70L97 80C89 94 73 102 52 102C21 102 0 80 0 51C0 21 21 0 51 0C81 0 101 22 101 51C101 54 101 56 100 59ZM26 41H75C73 28 64 21 51 21C38 21 29 28 26 41Z"/>
+<path fill="#211D2D" transform="translate(458 0)" d="M0 2H28L54 69L78 2H105L63 109C54 132 43 140 23 140H10V118H22C31 118 36 114 40 104L41 101Z"/>
+</g>
+</g>
+</svg>
