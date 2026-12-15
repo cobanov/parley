@@ -36,6 +36,7 @@ func aead(key []byte) cipher.AEAD {
 }
 
 func (j *journal) aad() []byte { return []byte(fmt.Sprintf("history/v1/%s/%d", j.id, j.count)) }
+
 func (j *journal) append(e event) error {
 	if j.file == nil {
 		j.count++
@@ -76,12 +77,9 @@ func history(dir, id string, live bool) (*journal, []event, error) {
 	if key == nil {
 		key, err = historyKey(base, live)
 	}
-	if live && errors.Is(err, vaultError) {
-		// A fresh room can operate without persistence. Never replace a missing
-		// journal key, and never write raw keys on a headless system.
-		if os.IsNotExist(logErr) {
-			return &journal{id: id}, nil, nil
-		}
+	// Only fresh rooms may fall back to memory. Never replace a lost journal key.
+	if live && errors.Is(err, vaultError) && os.IsNotExist(logErr) {
+		return &journal{id: id}, nil, nil
 	}
 	if err != nil {
 		return nil, nil, err
@@ -96,63 +94,78 @@ func history(dir, id string, live bool) (*journal, []event, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	j := &journal{f, aead(key), id, 0}
+	j := &journal{file: f, box: aead(key), id: id}
+	events, err := j.load(base, legacy, live)
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return j, events, nil
+}
+
+var corruptHistory = errors.New("corrupt local history")
+
+func (j *journal) decodeRecord(line []byte) (event, error) {
+	sealed, err := b64.DecodeString(string(line))
+	if err != nil {
+		return event{}, corruptHistory
+	}
+	plain, err := j.box.Open(nil, nil, sealed, j.aad())
+	if err != nil {
+		return event{}, corruptHistory
+	}
+	var e event
+	if json.Unmarshal(plain, &e) != nil || !e.valid() || e.Kind != "chat" {
+		return event{}, corruptHistory
+	}
+	return e, nil
+}
+
+// Verify all complete records before migrating a key or repairing a torn tail.
+func (j *journal) load(base string, legacy []byte, live bool) ([]event, error) {
 	var events []event
-	r := bufio.NewReaderSize(f, 64<<10)
+	r := bufio.NewReaderSize(j.file, 64<<10)
 	var offset int64
 	var torn bool
 	for {
 		line, err := r.ReadSlice('\n')
 		if err == io.EOF {
-			// A crash may leave only a prefix of the final encrypted record.
 			torn = len(line) > 0
 			break
 		}
-		var e event
-		if err == nil {
-			var b []byte
-			b, err = b64.DecodeString(string(line[:len(line)-1]))
-			if err == nil {
-				b, err = j.box.Open(nil, nil, b, j.aad())
-			}
-			if err == nil {
-				err = json.Unmarshal(b, &e)
-			}
+		if err != nil {
+			return nil, corruptHistory
 		}
-		if err != nil || !e.valid() || e.Kind != "chat" {
-			f.Close()
-			return nil, nil, errors.New("corrupt local history")
+		e, err := j.decodeRecord(line[:len(line)-1])
+		if err != nil {
+			return nil, err
 		}
 		if j.count >= maxEvents {
-			f.Close()
-			return nil, nil, errors.New("local history limit exceeded")
+			return nil, errors.New("local history limit exceeded")
 		}
 		e.Text = redactLinks(e.Text)
 		events = append(events, e)
 		j.count++
 		offset += int64(len(line))
 	}
-	// Check the entire journal before migrating a legacy key or repairing its tail.
+
 	if legacy != nil {
 		if torn && j.count == 0 {
-			f.Close()
-			return nil, nil, errors.New("incomplete legacy history")
+			return nil, errors.New("incomplete legacy history")
 		}
 		if err := migrateKey(base, legacy); err != nil {
-			f.Close()
-			return nil, nil, err
+			return nil, err
 		}
 	}
 	if live && torn {
-		if err = f.Truncate(offset); err == nil {
-			_, err = f.Seek(offset, io.SeekStart)
+		if err := j.file.Truncate(offset); err != nil {
+			return nil, err
 		}
-		if err != nil {
-			f.Close()
-			return nil, nil, err
+		if _, err := j.file.Seek(offset, io.SeekStart); err != nil {
+			return nil, err
 		}
 	}
-	return j, events, nil
+	return events, nil
 }
 
 func listHistory(dir string, w io.Writer) error {
@@ -161,23 +174,25 @@ func listHistory(dir string, w io.Writer) error {
 		return err
 	}
 	for _, f := range files {
-		if id, ok := strings.CutSuffix(f.Name(), ".log"); ok && validID(id) {
-			base := filepath.Join(dir, id)
-			if _, err := privateStat(base + ".log"); err != nil {
+		id, ok := strings.CutSuffix(f.Name(), ".log")
+		if !ok || !validID(id) {
+			continue
+		}
+		base := filepath.Join(dir, id)
+		if _, err := privateStat(base + ".log"); err != nil {
+			return err
+		}
+		if _, err := privateStat(base + ".key"); err == nil {
+			j, _, err := history(dir, id, false)
+			if err != nil {
 				return err
 			}
-			if _, err := privateStat(base + ".key"); err == nil {
-				j, _, err := history(dir, id, false)
-				if err != nil {
-					return err
-				}
-				j.file.Close()
-			} else if !os.IsNotExist(err) {
-				return err
-			}
-			if _, err = fmt.Fprintln(w, id); err != nil {
-				return err
-			}
+			j.file.Close()
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		if _, err := fmt.Fprintln(w, id); err != nil {
+			return err
 		}
 	}
 	return nil
