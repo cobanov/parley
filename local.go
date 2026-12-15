@@ -28,8 +28,11 @@ func readEndpoint(path string) (endpoint, error) {
 		return endpoint{}, unsafeState
 	}
 	addr, err := netip.ParseAddrPort(ep.Address)
+	if err != nil || addr.Addr().String() != "127.0.0.1" || addr.Port() == 0 || ep.Address != addr.String() {
+		return endpoint{}, unsafeState
+	}
 	canonical, _ := json.Marshal(ep)
-	if err != nil || addr.Addr().String() != "127.0.0.1" || addr.Port() == 0 || ep.Address != addr.String() || !bytes.Equal(b, canonical) {
+	if !bytes.Equal(b, canonical) {
 		return endpoint{}, unsafeState
 	}
 	return ep, nil

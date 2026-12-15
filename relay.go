@@ -142,7 +142,10 @@ func validUpgrade(req *http.Request) bool {
 	if req.Method != "GET" || !req.ProtoAtLeast(1, 1) || !plainPath(req) || req.ContentLength != 0 || len(h.Values("Origin")) != 0 {
 		return false
 	}
-	for _, name := range []string{"Room-Access", "Room-Owner", "Room-Create", "Room-Version", "Sec-WebSocket-Key", "Sec-WebSocket-Version", "Upgrade"} {
+	for _, name := range []string{
+		"Room-Access", "Room-Owner", "Room-Create", "Room-Version",
+		"Sec-WebSocket-Key", "Sec-WebSocket-Version", "Upgrade",
+	} {
 		if len(h.Values(name)) > 1 {
 			return false
 		}

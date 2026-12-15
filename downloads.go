@@ -24,7 +24,12 @@ func installHelp() string {
 
 // Only a standalone, explicitly configured relay serves public releases.
 // No directory listings, redirects, arbitrary paths or access outside root.
-var releaseFile = regexp.MustCompile(`^/dl/v[0-9]+\.[0-9]+\.[0-9]+/(install\.(sh|ps1)|README\.md|DESIGN\.md|release\.pem|SHA256SUMS(\.sig)?|LICENSE|THIRD-PARTY\.txt|room-(darwin|linux|windows)-(amd64|arm64)(\.exe)?(\.sig)?)$`)
+var releaseFile = regexp.MustCompile(
+	`^/dl/v[0-9]+\.[0-9]+\.[0-9]+/(` +
+		`install\.(sh|ps1)|README\.md|DESIGN\.md|` +
+		`release\.pem|SHA256SUMS(\.sig)?|LICENSE|THIRD-PARTY\.txt|` +
+		`room-(darwin|linux|windows)-(amd64|arm64)(\.exe)?(\.sig)?)$`,
+)
 
 func downloads(next http.Handler, dir string) http.Handler {
 	if dir == "" {
