@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" shape-rendering="crispEdges" role="img" aria-label="Parley">
+<title>Parley</title>
+<rect width="256" height="256" rx="0" fill="#0D0F10"/>
+<g transform="translate(0 0) scale(1)">
+<path fill="#98E9AD" d="M64 32H112V64H80V80H64V96H112V176H32V64H48V48H64Z"/>
+<path fill="#98E9AD" transform="rotate(180 128 128)" d="M64 32H112V64H80V80H64V96H112V176H32V64H48V48H64Z"/>
+</g>
+</svg>

@@ -31,6 +31,26 @@ var releaseFile = regexp.MustCompile(
 		`(parley|room)-(darwin|linux|windows)-(amd64|arm64)(\.exe)?(\.sig)?)$`,
 )
 
+// The website is optional and has a fixed set of files. Room and download
+// URLs never use the HTML handler, even when opened in a browser.
+var siteFiles = map[string]string{
+	"/":                            "text/html; charset=utf-8",
+	"/style.css":                   "text/css; charset=utf-8",
+	"/site.js":                     "text/javascript; charset=utf-8",
+	"/mono.woff2":                  "font/woff2",
+	"/parley-horizontal-light.svg": "image/svg+xml",
+	"/scarlet.png":                 "image/png",
+	"/blue.png":                    "image/png",
+	"/favicon.svg":                 "image/svg+xml",
+	"/favicon.ico":                 "image/x-icon",
+	"/apple-touch-icon.png":        "image/png",
+	"/og.png":                      "image/png",
+	"/robots.txt":                  "text/plain; charset=utf-8",
+	"/llms.txt":                    "text/plain; charset=utf-8",
+	"/OFL.txt":                     "text/plain; charset=utf-8",
+	"/sitemap.xml":                 "application/xml",
+}
+
 func downloads(next http.Handler, dir string) http.Handler {
 	if dir == "" {
 		return next
@@ -42,11 +62,19 @@ func downloads(next http.Handler, dir string) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		switch path {
-		case "/":
-			io.WriteString(w, installHelp())
-			return
-		case "/install.sh", "/install.ps1":
+		if path == "/" {
+			w.Header().Set("Vary", "Accept")
+			if !strings.Contains(r.Header.Get("Accept"), "text/html") {
+				io.WriteString(w, installHelp())
+				return
+			}
+		}
+		name := strings.TrimPrefix(path, "/")
+		media := siteFiles[path]
+		switch {
+		case path == "/":
+			name = "index.html"
+		case media != "", path == "/install.sh", path == "/install.ps1":
 		default:
 			if !releaseFile.MatchString(path) {
 				http.NotFound(w, r)
@@ -57,7 +85,11 @@ func downloads(next http.Handler, dir string) http.Handler {
 			}
 			w.Header().Set("Cache-Control", "public, max-age=86400, immutable")
 		}
-		f, err := os.OpenInRoot(dir, path[1:])
+		f, err := os.OpenInRoot(dir, name)
+		if path == "/" && os.IsNotExist(err) {
+			io.WriteString(w, installHelp())
+			return
+		}
 		if err != nil {
 			http.NotFound(w, r)
 			return
@@ -67,6 +99,13 @@ func downloads(next http.Handler, dir string) http.Handler {
 		if err != nil || !st.Mode().IsRegular() {
 			http.NotFound(w, r)
 			return
+		}
+		if media != "" {
+			w.Header().Set("Content-Type", media)
+		}
+		if path == "/" {
+			const assets = "; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'"
+			w.Header().Set("Content-Security-Policy", defaultCSP+assets)
 		}
 		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute))
 		http.ServeContent(w, r, st.Name(), st.ModTime(), f)

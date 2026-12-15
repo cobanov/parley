@@ -42,7 +42,7 @@ func server(t *testing.T) (invite, *relay) {
 		}
 		r.ServeHTTP(w, req)
 	})
-	go serve(t.Context(), ln, cert, h)
+	go serve(t.Context(), ln, cert, downloads(h, "site/public"))
 	return i, r
 }
 

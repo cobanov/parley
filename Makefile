@@ -51,7 +51,7 @@ site: test build release
 	grep -Fq "version=$$version" install.sh; grep -Fq "'$$version'" install.ps1; \
 	out=bin/site/dl/$$version; mkdir -p bin/site/dl; mkdir "$$out"; \
 	cp $(addprefix dist/,$(files)) "$$out/"; \
-	cp install.sh install.ps1 bin/site/; \
+	cp install.sh install.ps1 site/public/* bin/site/; \
 	(cd "$$out" && { echo "# parley $$version"; shasum -a 256 $(files); } > SHA256SUMS); \
 	go run ./internal/sign "$$out"; \
 	for f in "$$out"/*.sig; do openssl dgst -sha256 -verify release.pem -signature "$$f" "$${f%.sig}"; done

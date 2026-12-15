@@ -84,12 +84,14 @@ func client(pin string) *http.Client {
 	}
 }
 
-// All application HTTP endpoints run under TLS and serve no active content.
+// Only the optional landing page allows same-origin assets. Room traffic never does.
+const defaultCSP = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+
 func secureHTTP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Cache-Control", "no-store")
-		h.Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", defaultCSP)
 		h.Set("Strict-Transport-Security", "max-age=31536000")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
