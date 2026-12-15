@@ -36,7 +36,7 @@ type session struct {
 }
 
 var offline = errors.New("room offline")
-var uncertain = errors.New("delivery unknown — check room read before retrying")
+var uncertain = errors.New("delivery unknown — check parley read before retrying")
 var expired = errors.New("room unavailable, full or expired")
 var storageError = errors.New("history write failed — disconnected")
 
@@ -64,7 +64,7 @@ func (s *session) state(status string) {
 
 func openRoom(ctx context.Context, dir string, i invite, name string, create bool) (*session, error) {
 	if !validName(name) {
-		return nil, errors.New("ROOM_NAME must be 1–16 letters, digits, dots, dashes or underscores, starting with a letter or digit")
+		return nil, errors.New("PARLEY_NAME must be 1–16 letters, digits, dots, dashes or underscores, starting with a letter or digit")
 	}
 	if !create {
 		i.owner = nil

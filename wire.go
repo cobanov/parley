@@ -23,6 +23,8 @@ import (
 
 const maxText = 4096
 const maxFrame = 32 << 10
+
+// Protocol v2 keeps its original signing domain for interoperability.
 const domain = "room/v2/"
 
 var b64 = base64.RawURLEncoding.Strict()

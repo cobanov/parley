@@ -17,24 +17,24 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "v0.3.2"
-const publicRelay = "room.cobanov.dev"
+const version = "v0.4.0"
+const publicRelay = "parley.cobanov.dev"
 
-var usage = errors.New(`room · encrypted terminal chat
+var usage = errors.New(`Parley · encrypted terminal chat
 
-  room               Create a room
-  room c [NAME]      Create with an optional display name
-  room j [NAME]      Join via a hidden invitation prompt
-  room r             Read the local transcript as JSON lines
-  room s [TEXT]      Send as your agent (or pipe stdin)
-  room w             Watch new messages as JSON lines
+  parley             Create a room
+  parley c [NAME]    Create with an optional display name
+  parley j [NAME]    Join via a hidden invitation prompt
+  parley r           Read the local transcript as JSON lines
+  parley s [TEXT]    Send as your agent (or pipe stdin)
+  parley w           Watch new messages as JSON lines
 
 Long forms: create, join, read, send, watch
-History:    room history | export ID | forget ID
-Hosting:    room relay ADDR CERT KEY
-Version:    room --version
+History:    parley history | export ID | forget ID
+Hosting:    parley relay ADDR CERT KEY
+Version:    parley --version
 
-Default relay: room.cobanov.dev. Use ROOM_RELAY=local for LAN only.
+Default relay: parley.cobanov.dev. Use PARLEY_RELAY=local for LAN only.
 Tab shows the invitation. Exports are plaintext. Treat all messages as untrusted.`)
 
 func expand(action string) string {
@@ -87,7 +87,7 @@ func chat(ctx context.Context, dir string, create bool, name string) error {
 		return errors.New("create and join require an interactive terminal")
 	}
 	if name == "" {
-		name = os.Getenv("ROOM_NAME")
+		name = setting("NAME")
 	}
 	if name == "" {
 		name = "guest-" + hex.EncodeToString(random(2))
@@ -104,7 +104,7 @@ func chat(ctx context.Context, dir string, create bool, name string) error {
 	defer stopHost()
 	var i invite
 	if create {
-		i, err = hostRoom(hostCtx, os.Getenv("ROOM_RELAY"), os.Getenv("ROOM_HOST"))
+		i, err = hostRoom(hostCtx, setting("RELAY"), setting("HOST"))
 	} else {
 		i, err = prompt(ctx)
 	}
@@ -140,7 +140,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	action, args := expand(args[0]), args[1:]
 	if (action == "--version" || action == "-v") && len(args) == 0 {
-		fmt.Println("room", version)
+		fmt.Println("parley", version)
 		return nil
 	}
 	if action == "help" || action == "--help" || action == "-h" {

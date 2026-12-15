@@ -24,7 +24,7 @@ func TestInstaller(t *testing.T) {
 	dir := t.TempDir()
 	must(t, os.Chmod(dir, 0700))
 	write := func(name, body string) { must(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0700)) }
-	write("fixture", "#!/bin/sh\necho 'room "+version+"'\n")
+	write("fixture", "#!/bin/sh\necho 'parley "+version+"'\n")
 	write("curl", `#!/bin/sh
 set -eu
 [ "$1" = "-q" ] || exit 1
@@ -57,7 +57,7 @@ esac
 	must(t, err)
 	hash := fmt.Sprintf("%x", sha256.Sum256(fixture))
 	install := func(sum string, pass bool) {
-		write("manifest", fmt.Sprintf("# room %s\n%s  room-%s-%s\n", version, sum, runtime.GOOS, runtime.GOARCH))
+		write("manifest", fmt.Sprintf("# parley %s\n%s  parley-%s-%s\n", version, sum, runtime.GOOS, runtime.GOARCH))
 		sign("manifest")
 		cmd := exec.Command("sh", filepath.Join(dir, "test.sh"))
 		cmd.Env = []string{"HOME=" + dir, "PATH=" + dir + ":/usr/bin:/bin", "SHELL=/bin/zsh"}
@@ -70,7 +70,7 @@ esac
 	install(hash, false)
 	sign("fixture")
 	install(strings.Repeat("0", 64), false)
-	dest := filepath.Join(dir, ".local", "bin", "room")
+	dest := filepath.Join(dir, ".local", "bin", "parley")
 	if _, err = os.Stat(dest); !os.IsNotExist(err) {
 		t.Fatal("corrupt download installed")
 	}
@@ -88,13 +88,13 @@ esac
 	must(t, os.Chmod(bin, 0700))
 	must(t, os.Remove(dest))
 	install(hash, false)
-	must(t, os.Remove(filepath.Join(bin, ".room.sha256")))
+	must(t, os.Remove(filepath.Join(bin, ".parley.sha256")))
 	must(t, os.Rename(bin, bin+"-saved"))
 	must(t, os.Symlink(bin+"-saved", bin))
 	install(hash, false)
 	must(t, os.Remove(bin))
 	must(t, os.Rename(bin+"-saved", bin))
-	write(".local/bin/room", "unrelated")
+	write(".local/bin/parley", "unrelated")
 	install(hash, false)
 	got, err := os.ReadFile(dest)
 	must(t, err)

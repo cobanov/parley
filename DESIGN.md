@@ -1,10 +1,14 @@
-# room · v0.3.2 · protocol v2
+# Parley · v0.4.0 · protocol v2
 
 The room creator is an endpoint and must stay online. The relay pairs
 opaque byte streams. There is no durable server transcript, offline queue,
 model integration, shell execution of messages or distributed membership
 service. Local CLI clients use a pinned loopback TLS endpoint and private
 bearer token while the terminal is open.
+
+The name changed in v0.4.0. For compatibility the v2 signing domain,
+`Room-*` routing headers, vault service names and existing profile locations
+remain stable. The release key is unchanged.
 
 ## Establishing a room
 
@@ -74,7 +78,7 @@ application. Only public material is deployed. Binary signatures use
 ```sh
 openssl pkey -pubin -in release.pem -outform DER | openssl dgst -sha256
 openssl dgst -sha256 -verify release.pem -signature SHA256SUMS.sig SHA256SUMS
-openssl dgst -sha256 -verify release.pem -signature room-linux-amd64.sig room-linux-amd64
+openssl dgst -sha256 -verify release.pem -signature parley-linux-amd64.sig parley-linux-amd64
 ```
 
 Compare the fingerprint independently. The download server alone cannot
@@ -126,7 +130,7 @@ was applied to these boundaries. Tests use disposable profiles and local fixture
 
 Names, pseudonymous public keys, timestamps and chat text are sensitive.
 Only the endpoints keep a transcript. A local journal persists until its
-owner runs `room forget ID`. The opt-in memory mode ends with the process.
+owner runs `parley forget ID`. The opt-in memory mode ends with the process.
 Forget cannot revoke other participants' copies, clipboard history, exported
 files, filesystem snapshots, vault backups or data sent to an agent provider.
 The relay keeps routing state in memory only (six hours maximum, one minute

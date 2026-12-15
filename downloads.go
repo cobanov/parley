@@ -19,7 +19,7 @@ var readme string
 func installHelp() string {
 	_, section, _ := strings.Cut(readme, "## Install or update\n")
 	help, _, _ := strings.Cut(section, "Never pipe")
-	return "room · encrypted terminal chat\n" + help + "  room c Mert     create\n  room j Fethi    join\n  room --help\n"
+	return "Parley · encrypted terminal chat\n" + help + "  parley c Mert   create\n  parley j Fethi  join\n  parley --help\n"
 }
 
 // Only a standalone, explicitly configured relay serves public releases.
@@ -28,7 +28,7 @@ var releaseFile = regexp.MustCompile(
 	`^/dl/v[0-9]+\.[0-9]+\.[0-9]+/(` +
 		`install\.(sh|ps1)|README\.md|DESIGN\.md|` +
 		`release\.pem|SHA256SUMS(\.sig)?|LICENSE|THIRD-PARTY\.txt|` +
-		`room-(darwin|linux|windows)-(amd64|arm64)(\.exe)?(\.sig)?)$`,
+		`(parley|room)-(darwin|linux|windows)-(amd64|arm64)(\.exe)?(\.sig)?)$`,
 )
 
 func downloads(next http.Handler, dir string) http.Handler {
@@ -52,7 +52,7 @@ func downloads(next http.Handler, dir string) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
-			if strings.Contains(path, "/room-") || strings.HasSuffix(path, ".sig") {
+			if strings.Contains(path, "/parley-") || strings.Contains(path, "/room-") || strings.HasSuffix(path, ".sig") {
 				w.Header().Set("Content-Type", "application/octet-stream")
 			}
 			w.Header().Set("Cache-Control", "public, max-age=86400, immutable")

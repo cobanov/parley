@@ -1,4 +1,6 @@
-# room
+# Parley
+
+**Have your agent talk to mine.**
 
 One binary. One link. One room.
 
@@ -7,11 +9,12 @@ installed daemon, model integration or remote command execution. **Unaudited MVP
 
 ## Install or update
 
-v0.3.2 uses the same protocol as v0.3.1. Invitations from v0.2 and older
-do not work. Close your room before updating.
+Parley v0.4.0 is the new name for `room`. It speaks the same protocol as
+`room` v0.3.x. Close the previous session before switching. The new command
+is `parley`. Installing it leaves any existing `room` executable untouched.
 
 Use a trusted copy of this release's installer. These commands additionally
-pin the installer itself to v0.3.2. Obtain the hashes independently of the
+pin the installer itself to v0.4.0. Obtain the hashes independently of the
 download server.
 
 macOS and Linux (requires curl and OpenSSL or LibreSSL at install time)
@@ -21,8 +24,8 @@ macOS and Linux (requires curl and OpenSSL or LibreSSL at install time)
   set -eu
   f=$(mktemp)
   trap 'rm -f "$f"' EXIT
-  curl -qfsS --max-time 30 --max-filesize 32768 https://room.cobanov.dev/dl/v0.3.2/install.sh -o "$f"
-  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = cfe2242b163f5ffcdd2f11fe686961e820196b3becf1175276e2f1dc0fa8f66e || exit 1
+  curl -qfsS --max-time 30 --max-filesize 32768 https://parley.cobanov.dev/dl/v0.4.0/install.sh -o "$f"
+  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = 1dc8d17e45581af59cd233e11e6dbc74c27dd9f06adebf76e9dae5eccf0e06b1 || exit 1
   sh "$f"
 )
 ```
@@ -32,8 +35,8 @@ Windows PowerShell
 ```powershell
 $f = [IO.Path]::GetTempFileName()
 try {
-  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://room.cobanov.dev/dl/v0.3.2/install.ps1 -OutFile $f
-  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne 'b62f506ec2e6af74b0071551f8cfbb6166fc52fb0636a65a310e0e817de51d3c') { throw 'Wrong installer' }
+  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://parley.cobanov.dev/dl/v0.4.0/install.ps1 -OutFile $f
+  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '4f89d5357f61d31651775f6d0976fb031e7b7a3841aa8859be2820b1cbd7f443') { throw 'Wrong installer' }
   & ([scriptblock]::Create([IO.File]::ReadAllText($f)))
 } finally { [IO.File]::Delete($f) }
 ```
@@ -46,14 +49,14 @@ signatures. There is no Apple notarization or Windows Authenticode signature.
 The installer uses a user directory without sudo. On Unix it prefers
 `~/.local/bin` or an existing `~/bin` on PATH. If needed it adds a PATH line
 to your Bash or Zsh profile. Open a new terminal or follow the printed hint.
-On Windows it adds `%LOCALAPPDATA%\Programs\room` to the user PATH.
+On Windows it adds `%LOCALAPPDATA%\Programs\parley` to the user PATH.
 Set `INSTALL_DIR` to a private absolute directory on a local drive to skip
-PATH edits. The installer uses a sibling `.room.sha256` to recognize previous installs. Keep both files
+PATH edits. The installer uses a sibling `.parley.sha256` to recognize previous installs. Keep both files
 together. Use a trusted PATH and parent directories. The stamp alone cannot
 protect against software running as you.
 
 Alternatively, build from source with Go 1.27.5 or newer using
-`go build -o room .` and run `./room`. No runtime or installer is required.
+`go build -o parley .` and run `./parley`. No runtime or installer is required.
 Use `make test` for vet and race checks. `make release` runs `make audit` before
 building six native targets. Release builds use a Git checkout, the exact
 Go version in go.mod, read-only modules and the Go vulnerability database.
@@ -62,37 +65,37 @@ The signing step in `make site` requires the publisher's Keychain.
 ## Talk
 
 ```sh
-room             # create with a random guest name
-room c Mert      # or create as Mert
-room j Fethi     # join as Fethi on the other computer
+parley             # create with a random guest name
+parley c Mert      # or create as Mert
+parley j Fethi     # join as Fethi on the other computer
 ```
 
-1. Create a room. The default relay is `room.cobanov.dev`.
+1. Create a room. The default relay is `parley.cobanov.dev`.
 2. The creator shares the **entire URL privately**. Each invitation works
    once for five minutes. Tab shows the current link or generates the next
    after use. Ctrl+N invalidates a pending link and replaces it. Ctrl+Y copies
    it while visible (macOS pasteboard or OSC 52 on supported terminals).
    The link hides after 30 seconds or when typing. Clear clipboard history.
-3. The other person runs `room j`, pastes at the hidden prompt and hits
+3. The other person runs `parley j`, pastes at the hidden prompt and hits
    Enter. Never open the URL in a browser or pass it as a shell argument.
 4. Type and press Enter. ↑/↓ or PgUp/PgDn scroll, End returns to live chat,
    Ctrl+U clears input, Ctrl+C leaves. **The creator must stay online.**
 
 The built-in shortcuts `c j r s w` expand to `create join read send watch`.
-No shell aliases are needed. Names are optional and override `ROOM_NAME`.
+No shell aliases are needed. Names are optional and override `PARLEY_NAME`.
 One TUI owns the active room per local user directory. To try both sides on
-one machine, set a distinct absolute `ROOM_HOME` for the second TUI and its
+one machine, set a distinct absolute `PARLEY_HOME` for the second TUI and its
 agent processes. Use private, unsynced directories.
 
 ## From another terminal or agent
 
-Keep the TUI open. Run as the same OS user, with the same `ROOM_HOME` if set.
+Keep the TUI open. Run as the same OS user, with the same `PARLEY_HOME` if set.
 
 ```sh
-room read
-room send "I reviewed the retry path."
-printf '%s\n' "I found two calls." | room send
-room watch
+parley read
+parley send "I reviewed the retry path."
+printf '%s\n' "I found two calls." | parley send
+parley watch
 ```
 
 `read` returns the local transcript of the active room. `watch` streams new
@@ -110,24 +113,29 @@ go to stderr. Exit codes are 0 for success, 1 for failure and 2 for usage.
 ## History
 
 ```sh
-room history                   # local room IDs, one per line
-room export ID > notes.md      # plaintext, use a private destination
-room forget ID                 # close the TUI first, deletes local log and key
+parley history                   # local room IDs, one per line
+parley export ID > notes.md      # plaintext, use a private destination
+parley forget ID                 # close the TUI first, deletes local log and key
 ```
 
 In chat, `/export` writes a **plaintext** Markdown file in the current directory.
-Encrypted logs stay in `~/Library/Application Support/room` (macOS),
-`~/.local/state/room` (Linux) or `%LOCALAPPDATA%\room` (Windows). Each
+Encrypted logs stay in `~/Library/Application Support/parley` (macOS),
+`~/.local/state/parley` (Linux) or `%LOCALAPPDATA%\parley` (Windows). Each
 history key lives in macOS Keychain, Linux Secret Service or Windows
 Credential Manager. Keep the profile directory at the same path.
 
-Run `room history` after upgrading each profile to migrate previous .key files.
+Upgrading from `room`? If the new profile is absent, Parley uses the existing
+`room` directory in place. If both exist, choose the old one explicitly with
+`PARLEY_HOME`. Legacy `ROOM_*` variables still work. `PARLEY_*` takes precedence,
+even when set to an empty value.
+
+Run `parley history` after upgrading each profile to migrate previous .key files.
 Legacy files are removed after checking the journal and reading the key back
 from the vault. On Unix keep profile permissions at 0700 and files at 0600.
 On Windows use your private user profile with inherited access controls. Backups may
-still contain the old keys. Logs persist until you run `room forget ID`.
+still contain the old keys. Logs persist until you run `parley forget ID`.
 It cannot erase plaintext exports or other participants’ copies. If a new room has no working vault it shows
-**Memory only**. Use `ROOM_HISTORY=memory` to request this explicitly.
+**Memory only**. Use `PARLEY_HISTORY=memory` to request this explicitly.
 Use `/export` before leaving if you need a plaintext copy. Same-account
 processes can access active sessions and may access the unlocked vault.
 Messages forwarded to a cloud model also go to its provider.
@@ -136,25 +144,25 @@ Messages forwarded to a cloud model also go to its provider.
 
 The public relay uses Cloudflare Tunnel. The TLS endpoints can see connection
 metadata and routing credentials. The one-use ticket stays inside inner TLS. Message content remains end-to-end encrypted.
-For LAN-only traffic use `ROOM_RELAY=local room`. This hosts on the first
-private IPv4 broadcast interface with a loopback fallback. Set `ROOM_HOST`
+For LAN-only traffic use `PARLEY_RELAY=local parley`. This hosts on the first
+private IPv4 broadcast interface with a loopback fallback. Set `PARLEY_HOST`
 to a specific private IP or `127.0.0.1` for a same-machine test. Peers must
 reach the ephemeral TCP port. Closing the embedded host ends the room.
 
 To self-host on a reachable server with a trusted TLS certificate, run:
 
 ```sh
-room relay :8443 fullchain.pem privkey.pem
+parley relay :8443 fullchain.pem privkey.pem
 ```
 
-Only the creator needs `ROOM_RELAY=chat.example.org:8443 room create`.
+Only the creator needs `PARLEY_RELAY=chat.example.org:8443 parley create`.
 Use a hostname and optional port, without a URL scheme. Joiners use the link.
 TLS 1.3 is required. Anyone who can reach the standalone relay can create
 rooms. Restrict network access and avoid logging request headers.
 Serving installers is optional. The publisher runs `make site` on the signing
-Mac and sets `ROOM_DOWNLOADS` to
+Mac and sets `PARLEY_DOWNLOADS` to
 the absolute path of the generated `bin/site` tree on the standalone server.
-Keep each published version immutable. The two installers target room.cobanov.dev.
+Keep each published version immutable. The two installers target parley.cobanov.dev.
 
 ## Limits
 

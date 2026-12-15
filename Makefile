@@ -1,12 +1,12 @@
 export GOWORK := off
 export GOFLAGS := -mod=readonly
-targets = room-darwin-amd64 room-darwin-arm64 room-linux-amd64 room-linux-arm64 room-windows-amd64.exe room-windows-arm64.exe
+targets = parley-darwin-amd64 parley-darwin-arm64 parley-linux-amd64 parley-linux-arm64 parley-windows-amd64.exe parley-windows-arm64.exe
 files = $(targets) LICENSE THIRD-PARTY.txt README.md DESIGN.md install.sh install.ps1
 
 .PHONY: build test audit release
 
 build:
-	CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o bin/room .
+	CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o bin/parley .
 
 test:
 	go vet ./...
@@ -29,7 +29,7 @@ release: audit
 	@mkdir -p dist
 	@set -e; for os in darwin linux windows; do \
 	  for arch in arm64 amd64; do \
-	    name=room-$$os-$$arch; if [ "$$os" = windows ]; then name=$$name.exe; fi; \
+	    name=parley-$$os-$$arch; if [ "$$os" = windows ]; then name=$$name.exe; fi; \
 	    echo "$$name"; \
 	    GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o dist/$$name .; \
 	  done; \
@@ -37,7 +37,7 @@ release: audit
 	@cp LICENSE README.md DESIGN.md install.sh install.ps1 dist/
 	@{ cat "$$(go env GOROOT)/LICENSE"; \
 	  go list -m -f '{{.Path}} {{.Dir}}' all | while read -r mod dir; do \
-	    if [ "$$mod" != room ] && [ -n "$$dir" ]; then \
+	    if [ "$$mod" != parley ] && [ -n "$$dir" ]; then \
 	      for f in "$$dir"/LICENSE*; do printf '\n\n%s\n\n' "$$mod"; cat "$$f"; done; \
 	    fi; \
 	  done; } > dist/THIRD-PARTY.txt
@@ -45,11 +45,11 @@ release: audit
 
 .PHONY: site
 site: test build release
-	@set -e; version=$$(./bin/room --version | cut -d' ' -f2); \
+	@set -e; version=$$(./bin/parley --version | cut -d' ' -f2); \
 	grep -Fq "version=$$version" install.sh; grep -Fq "'$$version'" install.ps1; \
 	out=bin/site/dl/$$version; mkdir -p bin/site/dl; mkdir "$$out"; \
 	cp $(addprefix dist/,$(files)) "$$out/"; \
 	cp install.sh install.ps1 bin/site/; \
-	(cd "$$out" && { echo "# room $$version"; shasum -a 256 $(files); } > SHA256SUMS); \
+	(cd "$$out" && { echo "# parley $$version"; shasum -a 256 $(files); } > SHA256SUMS); \
 	go run ./internal/sign "$$out"; \
 	for f in "$$out"/*.sig; do openssl dgst -sha256 -verify release.pem -signature "$$f" "$${f%.sig}"; done

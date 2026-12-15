@@ -1,17 +1,17 @@
 #!/bin/sh
 # Verify this script against a trusted copy of the release README.
 # Keep all work inside a function so a truncated download cannot start it.
-room_install() (
+parley_install() (
   set -eu
   umask 077
-  fail() { printf 'room: %s\n' "$*" >&2; exit 1; }
+  fail() { printf 'parley: %s\n' "$*" >&2; exit 1; }
   sha() {
     if command -v sha256sum >/dev/null; then sha256sum < "$1" | awk '{print $1}'
     elif command -v shasum >/dev/null; then shasum -a 256 < "$1" | awk '{print $1}'
     else fail "sha256sum or shasum is required"; fi
   }
-  version=v0.3.2
-  url="https://room.cobanov.dev/dl/$version"
+  version=v0.4.0
+  url="https://parley.cobanov.dev/dl/$version"
   case "$(uname -s)" in
     Darwin) os=darwin ;;
     Linux) os=linux ;;
@@ -22,7 +22,7 @@ room_install() (
     x86_64|amd64) arch=amd64 ;;
     *) fail "unsupported CPU" ;;
   esac
-  file=room-$os-$arch
+  file=parley-$os-$arch
   dir=${INSTALL_DIR:-"$HOME/.local/bin"}
   if [ -z "${INSTALL_DIR:-}" ]; then
     case ":$PATH:" in
@@ -45,8 +45,8 @@ room_install() (
   while [ "$dir" != "/" ] && [ "${dir%/}" != "$dir" ]; do dir=${dir%/}; done
   mkdir -p "$dir"
   owned "$dir" dir || fail "choose a user-owned, non-shared installation directory"
-  dest=$dir/room
-  stamp=$dir/.room.sha256
+  dest=$dir/parley
+  stamp=$dir/.parley.sha256
   if [ -L "$dest" ] || [ -L "$stamp" ] || [ -d "$dest" ] || [ -d "$stamp" ]; then
     fail "existing link or directory at $dir. Choose another INSTALL_DIR."
   fi
@@ -55,10 +55,10 @@ room_install() (
       [ "$(wc -c < "$stamp")" -le 65 ] && [ "$(sha "$dest")" = "$(cat "$stamp")" ] ||
       fail "keeping existing $dest. Rename it first or choose another INSTALL_DIR."
   fi
-  tmp=$(mktemp -d "$dir/.room-install.XXXXXXXX")
-  trap 'rm -f "$tmp/room" "$tmp/sums" "$tmp/stamp" "$tmp/pub" "$tmp/sig" "$tmp/manifest.sig"; rmdir "$tmp"' EXIT
+  tmp=$(mktemp -d "$dir/.parley-install.XXXXXXXX")
+  trap 'rm -f "$tmp/parley" "$tmp/sums" "$tmp/stamp" "$tmp/pub" "$tmp/sig" "$tmp/manifest.sig"; rmdir "$tmp"' EXIT
   trap 'exit 1' HUP INT TERM
-  printf 'Installing room %s (%s/%s)\n' "$version" "$os" "$arch"
+  printf 'Installing parley %s (%s/%s)\n' "$version" "$os" "$arch"
   command -v openssl >/dev/null || fail "OpenSSL is required to verify the release"
   cat > "$tmp/pub" <<'PUBLICKEY'
 -----BEGIN PUBLIC KEY-----
@@ -84,17 +84,17 @@ PUBLICKEY
   fetch SHA256SUMS sums 16384
   fetch SHA256SUMS.sig manifest.sig 512
   verify "$tmp/manifest.sig" "$tmp/sums"
-  [ "$(head -n 1 "$tmp/sums")" = "# room $version" ] || fail "wrong release"
+  [ "$(head -n 1 "$tmp/sums")" = "# parley $version" ] || fail "wrong release"
   expected=$(awk -v name="$file" '$2==name {print $1}' "$tmp/sums")
   [ "${#expected}" -eq 64 ] || fail "missing or invalid checksum"
-  fetch "$file" room 33554432
-  [ "$(sha "$tmp/room")" = "$expected" ] || fail "SHA-256 mismatch"
+  fetch "$file" parley 33554432
+  [ "$(sha "$tmp/parley")" = "$expected" ] || fail "SHA-256 mismatch"
   fetch "$file.sig" sig 512
-  verify "$tmp/sig" "$tmp/room"
-  chmod 755 "$tmp/room"
-  [ "$("$tmp/room" --version)" = "room $version" ] || fail "version mismatch"
+  verify "$tmp/sig" "$tmp/parley"
+  chmod 755 "$tmp/parley"
+  [ "$("$tmp/parley" --version)" = "parley $version" ] || fail "version mismatch"
   printf '%s\n' "$expected" > "$tmp/stamp"
-  mv -f "$tmp/room" "$dest"
+  mv -f "$tmp/parley" "$dest"
   mv -f "$tmp/stamp" "$stamp"
   printf 'Installed %s · Signature and SHA-256 verified\n' "$dest"
   case ":$PATH:" in
@@ -110,7 +110,7 @@ PUBLICKEY
       if [ -n "$rc" ] && [ -z "${INSTALL_DIR:-}" ] && [ ! -L "$rc" ] &&
          owned "${rc%/*}" dir && { [ ! -e "$rc" ] || { [ -f "$rc" ] && owned "$rc" file; }; }; then
         if ! grep -Fqx "$line" "$rc" 2>/dev/null; then
-          printf '\n# room\n%s\n' "$line" >> "$rc"
+          printf '\n# parley\n%s\n' "$line" >> "$rc"
           printf 'Added ~/.local/bin to %s\n' "$rc"
         fi
         printf 'Open a new terminal or run this now:\n  %s\n' "$line"
@@ -118,10 +118,10 @@ PUBLICKEY
         printf 'Add %s to PATH or use the full path.\n' "$dir"
       fi ;;
   esac
-  existing=$(command -v room || true)
+  existing=$(command -v parley || true)
   if [ -n "$existing" ] && [ "$existing" != "$dest" ]; then
-    printf 'Another room comes first on PATH. Use %s\n' "$dest"
+    printf 'Another parley comes first on PATH. Use %s\n' "$dest"
   fi
-  printf '\n  room           Create a room\n  room j         Join privately\n  room --help    All commands\n'
+  printf '\n  parley         Create a room\n  parley j       Join privately\n  parley --help  All commands\n'
 )
-room_install
+parley_install

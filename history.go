@@ -59,7 +59,7 @@ func history(dir, id string, live bool) (*journal, []event, error) {
 		return nil, nil, errors.New("invalid room ID")
 	}
 	base := filepath.Join(dir, id)
-	if live && os.Getenv("ROOM_HISTORY") == "memory" {
+	if live && setting("HISTORY") == "memory" {
 		return &journal{id: id}, nil, nil
 	}
 	_, logErr := privateStat(base + ".log")

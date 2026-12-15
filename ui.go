@@ -218,7 +218,7 @@ func (m *model) submitInput() tea.Cmd {
 		m.scroll = 0
 		events, _ := m.s.transcript()
 		id := m.s.c.inv.id
-		path := "room-" + id[:8] + "-" + time.Now().Format("20060102-150405") + ".md"
+		path := "parley-" + id[:8] + "-" + time.Now().Format("20060102-150405") + ".md"
 		if err := writePrivate(path, markdown(id, events)); err != nil {
 			m.note = "Could not create Markdown file"
 		} else {

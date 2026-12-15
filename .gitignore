@@ -1,5 +1,8 @@
 /bin/
 /dist/
+/parley
+/parley.exe
+/parley-*.md
 /room
 /room.exe
 /room-*.md

@@ -83,8 +83,29 @@ func removePrivate(path string, expected os.FileInfo) error {
 	return root.Remove(name)
 }
 
+// Explicit PARLEY_* values, including empty ones, override legacy settings.
+func setting(name string) string {
+	if value, ok := os.LookupEnv("PARLEY_" + name); ok {
+		return value
+	}
+	return os.Getenv("ROOM_" + name)
+}
+
+// The vault account includes the absolute directory. Reuse existing profiles
+// in place so an upgrade never needs to copy, rename or expose a history key.
+func profilePath(parent string) string {
+	current := filepath.Join(parent, "parley")
+	if _, err := os.Lstat(current); os.IsNotExist(err) {
+		legacy := filepath.Join(parent, "room")
+		if _, err := os.Lstat(legacy); !os.IsNotExist(err) {
+			return legacy
+		}
+	}
+	return current
+}
+
 func stateDir() (string, error) {
-	dir := os.Getenv("ROOM_HOME")
+	dir := setting("HOME")
 	if dir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -92,15 +113,15 @@ func stateDir() (string, error) {
 		}
 		switch runtime.GOOS {
 		case "windows":
-			dir = filepath.Join(os.Getenv("LOCALAPPDATA"), "room")
+			dir = profilePath(os.Getenv("LOCALAPPDATA"))
 		case "darwin":
-			dir = filepath.Join(home, "Library", "Application Support", "room")
+			dir = profilePath(filepath.Join(home, "Library", "Application Support"))
 		default:
-			dir = filepath.Join(home, ".local", "state", "room")
+			dir = profilePath(filepath.Join(home, ".local", "state"))
 		}
 	}
 	if !filepath.IsAbs(dir) {
-		return "", errors.New("ROOM_HOME must be absolute")
+		return "", errors.New("PARLEY_HOME must be absolute")
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
@@ -124,7 +145,7 @@ func acquire(dir string) (*flock.Flock, error) {
 		return nil, err
 	}
 	if !ok {
-		return nil, errors.New("close the active room first or use another ROOM_HOME")
+		return nil, errors.New("close the active room first or use another PARLEY_HOME")
 	}
 	after, err := f.Stat()
 	if err != nil || !after.Mode().IsRegular() || !privateOwner(after) || before != nil && !os.SameFile(before, after) {

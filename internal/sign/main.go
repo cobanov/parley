@@ -1,4 +1,4 @@
-// Command sign is an operator tool, never linked into room or copied to the
+// Command sign is an operator tool, never linked into Parley or copied to the
 // download host. Key generation is explicit, never part of a normal build.
 package main
 
@@ -22,6 +22,7 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
+// Keep the original Keychain identifier to preserve the release signing key.
 const service = "dev.cobanov.room.release"
 const account = "rsa3072-v1"
 const pubPath = "release.pem"
@@ -87,7 +88,7 @@ func main() {
 	root := os.Args[1]
 	sums, err := os.ReadFile(filepath.Join(root, "SHA256SUMS"))
 	check(err)
-	if !strings.HasPrefix(string(sums), "# room "+filepath.Base(root)+"\n") {
+	if !strings.HasPrefix(string(sums), "# parley "+filepath.Base(root)+"\n") {
 		log.Fatal("missing release version")
 	}
 	sign := func(path string) {
@@ -101,7 +102,7 @@ func main() {
 	}
 	for _, osName := range []string{"darwin", "linux", "windows"} {
 		for _, arch := range []string{"amd64", "arm64"} {
-			name := "room-" + osName + "-" + arch
+			name := "parley-" + osName + "-" + arch
 			if osName == "windows" {
 				name += ".exe"
 			}

@@ -8,9 +8,10 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
+// Existing journals depend on this vault service and the original profile path.
 const keyService = "dev.cobanov.room.history"
 
-var vaultError = errors.New("history key unavailable. Unlock the OS keyring or use ROOM_HISTORY=memory for a temporary session")
+var vaultError = errors.New("history key unavailable. Unlock the OS keyring or use PARLEY_HISTORY=memory for a temporary session")
 
 // Separate independent profiles on one account. Names contain no invite data.
 func account(base string) string {

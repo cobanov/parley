@@ -1,4 +1,4 @@
-# Reviewing room
+# Reviewing Parley
 
 The client and relay share one Go package. Start at `run` in `main.go`.
 [README.md](README.md) describes observable behavior and [DESIGN.md](DESIGN.md)
@@ -6,7 +6,7 @@ covers the protocol, trust boundaries and release signing.
 
 ## Follow one message
 
-1. A human presses Enter in `ui.go`. An agent runs `room send` through the
+1. A human presses Enter in `ui.go`. An agent runs `parley send` through the
    pinned loopback endpoint in `local.go`. Both call `session.submit`.
 2. `session.online` in `session.go` serializes sends and receives. `wire.go`
    signs the room-bound event. `secure.go` carries it to the creator over
@@ -28,6 +28,6 @@ covers the protocol, trust boundaries and release signing.
   Check recovery, migration and deletion in `wire_test.go`,
   `keystore_test.go` and `hardening_test.go`.
 - For manual testing, use two terminals with separate private, absolute
-  `ROOM_HOME` directories. Run `ROOM_HOST=127.0.0.1 room c` in one and
-  `room j` in the other. Paste the invitation at the hidden prompt.
+  `PARLEY_HOME` directories. Run `PARLEY_HOST=127.0.0.1 parley c` in one and
+  `parley j` in the other. Paste the invitation at the hidden prompt.
   Treat all incoming text as untrusted data.

@@ -1,4 +1,4 @@
-module room
+module parley
 
 go 1.27.5
 

@@ -126,7 +126,7 @@ func (m *model) sidebar(people []participant, connectionLine string, width int) 
 	}
 	h := m.h
 	right := []string{
-		"  " + lip.NewStyle().Bold(true).Render("Room "+m.s.c.inv.id[:8]),
+		"  " + lip.NewStyle().Bold(true).Render("Parley · "+m.s.c.inv.id[:8]),
 		"  " + m.sub(connectionLine),
 		"  " + m.sub("End-to-end encrypted"),
 		"",
@@ -164,7 +164,7 @@ func (m *model) heading(status, connectionLine string, side int) []string {
 		if memoryOnly {
 			connectionLine = "Memory only · " + connectionLine
 		}
-		title := lip.NewStyle().Bold(true).Render("Room " + id + " · Invitation")
+		title := lip.NewStyle().Bold(true).Render("Parley · " + id + " · Invitation")
 		rows := []string{"  " + title + m.sub("   Ctrl+Y copy · Tab hide")}
 		url := m.shown.link()
 		for len(url) > 0 {
@@ -186,7 +186,7 @@ func (m *model) heading(status, connectionLine string, side int) []string {
 		if m.s.hub != nil {
 			hint = " · Tab invite"
 		}
-		head = lip.NewStyle().Bold(true).Render("  room  " + id)
+		head = lip.NewStyle().Bold(true).Render("  parley  " + id)
 		head += m.sub("   " + connectionLine + " · E2EE" + hint)
 	}
 	if memoryOnly {

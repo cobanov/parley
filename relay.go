@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -319,7 +318,7 @@ func hostRoom(ctx context.Context, external, ip string) (invite, error) {
 	}
 	a, err := netip.ParseAddr(ip)
 	if err != nil || (!a.IsLoopback() && !a.IsPrivate()) {
-		return invite{}, errors.New("ROOM_HOST must be a private or loopback IP")
+		return invite{}, errors.New("PARLEY_HOST must be a private or loopback IP")
 	}
 	cert, pin, err := ephemeral()
 	if err != nil {
@@ -347,5 +346,5 @@ func hostRelay(ctx context.Context, addr, crt, key string) error {
 	if err != nil {
 		return err
 	}
-	return serve(ctx, ln, cert, downloads(newRelay(""), os.Getenv("ROOM_DOWNLOADS")))
+	return serve(ctx, ln, cert, downloads(newRelay(""), setting("DOWNLOADS")))
 }
