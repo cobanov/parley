@@ -65,7 +65,10 @@ func prompt(ctx context.Context) (invite, error) {
 		err  error
 	}
 	ch := make(chan result, 1)
-	go func() { b, err := term.ReadPassword(fd); ch <- result{b, err} }()
+	go func() {
+		b, err := term.ReadPassword(fd)
+		ch <- result{b, err}
+	}()
 	defer fmt.Fprintln(os.Stderr)
 	select {
 	case <-ctx.Done():
@@ -114,7 +117,10 @@ func chat(ctx context.Context, dir string, create bool, name string) error {
 		cancel()
 		return err
 	}
-	defer func() { cancel(); <-s.done }()
+	defer func() {
+		cancel()
+		<-s.done
+	}()
 	stop, err := localAPI(ctx, dir, s)
 	if err != nil {
 		return err
@@ -175,28 +181,37 @@ func run(ctx context.Context, args []string) error {
 			return command(ctx, dir, action, "", os.Stdout)
 		}
 	case "send":
-		var text string
-		switch len(args) {
-		case 0:
-			if term.IsTerminal(int(os.Stdin.Fd())) {
-				return usage
-			}
-			data, err := io.ReadAll(io.LimitReader(os.Stdin, maxText+2))
-			if err != nil {
-				return err
-			}
-			text = strings.TrimSuffix(string(data), "\n")
-		case 1:
-			text = args[0]
-		default:
-			return usage
-		}
-		if len(text) > maxText || !utf8.ValidString(text) || strings.TrimSpace(clean(text)) == "" {
-			return errors.New("expected 1–4096 bytes of UTF-8 text")
+		text, err := messageText(args)
+		if err != nil {
+			return err
 		}
 		return command(ctx, dir, action, text, io.Discard)
 	}
 	return usage
+}
+
+// Read one extra byte beyond a possible trailing newline to detect overflow.
+func messageText(args []string) (string, error) {
+	var text string
+	switch len(args) {
+	case 0:
+		if term.IsTerminal(int(os.Stdin.Fd())) {
+			return "", usage
+		}
+		data, err := io.ReadAll(io.LimitReader(os.Stdin, maxText+2))
+		if err != nil {
+			return "", err
+		}
+		text = strings.TrimSuffix(string(data), "\n")
+	case 1:
+		text = args[0]
+	default:
+		return "", usage
+	}
+	if len(text) > maxText || !utf8.ValidString(text) || strings.TrimSpace(clean(text)) == "" {
+		return "", errors.New("expected 1–4096 bytes of UTF-8 text")
+	}
+	return text, nil
 }
 
 func main() {
