@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// Each row pairs a human and agent. Each pair lists light then dark themes.
 var palette = [][2][2]string{
 	{{"#6542A5", "#C4ABFF"}, {"#A32D61", "#FF9BBE"}},
 	{{"#00746F", "#58D6CE"}, {"#207641", "#98E9AD"}},
@@ -25,12 +26,18 @@ func (m *model) ink(light, dark string) lip.Style {
 }
 
 func (m *model) sub(s string) string { return m.ink("#636875", "#9399A9").Render(s) }
-func (m *model) label(key string, agent bool, text string) string {
+
+func (m *model) colorIndex(key string) int {
 	index, ok := m.colors[key]
 	if !ok {
 		index = len(m.colors) % len(palette)
 		m.colors[key] = index
 	}
+	return index
+}
+
+func (m *model) label(key string, agent bool, text string) string {
+	index := m.colorIndex(key)
 	pair := palette[index][0]
 	if agent {
 		pair = palette[index][1]
@@ -38,10 +45,31 @@ func (m *model) label(key string, agent bool, text string) string {
 	return m.ink(pair[0], pair[1]).Bold(true).Render(text)
 }
 
-func short(key string) string { d := sha256.Sum256([]byte(key)); return fmt.Sprintf("%x", d[:4]) }
+func short(key string) string {
+	d := sha256.Sum256([]byte(key))
+	return fmt.Sprintf("%x", d[:4])
+}
+
 func fit(s string, w int) string {
 	s = ansi.Truncate(s, w, "")
 	return s + strings.Repeat(" ", max(0, w-lip.Width(s)))
+}
+
+func sameGroup(prev, next event) bool {
+	return prev.Key == next.Key && prev.Agent == next.Agent && prev.Name == next.Name &&
+		next.Time.Sub(prev.Time) <= 5*time.Minute
+}
+
+func (m *model) senderLine(e event, width int) string {
+	name := e.label()
+	if lip.Width(name)+20 > width {
+		name = ansi.Truncate(e.Name, max(1, width-20), "…")
+		if e.Agent {
+			name += " · agent"
+		}
+	}
+	stamp := "  " + short(e.Key) + "  " + e.Time.Local().Format("15:04")
+	return "  " + m.label(e.Key, e.Agent, name) + m.sub(stamp)
 }
 
 func (m *model) stream(events []event, w, h int) []string {
@@ -51,18 +79,11 @@ func (m *model) stream(events []event, w, h int) []string {
 	for i := len(events) - 1; i >= 0 && count < h+m.scroll; i-- {
 		e := events[i]
 		var lines []string
-		if i == 0 || events[i-1].Key != e.Key || events[i-1].Agent != e.Agent || events[i-1].Name != e.Name || e.Time.Sub(events[i-1].Time) > 5*time.Minute {
+		if i == 0 || !sameGroup(events[i-1], e) {
 			if i > 0 {
 				lines = append(lines, "")
 			}
-			name := e.label()
-			if lip.Width(name)+20 > w {
-				name = ansi.Truncate(e.Name, max(1, w-20), "…")
-				if e.Agent {
-					name += " · agent"
-				}
-			}
-			lines = append(lines, "  "+m.label(e.Key, e.Agent, name)+m.sub("  "+short(e.Key)+"  "+e.Time.Local().Format("15:04")))
+			lines = append(lines, m.senderLine(e, w))
 		}
 		for _, l := range strings.Split(ansi.Wrap(e.Text, max(1, w-4), ""), "\n") {
 			lines = append(lines, "  "+l)
@@ -79,47 +100,47 @@ func (m *model) stream(events []event, w, h int) []string {
 	return all[max(0, end-h):end]
 }
 
-func (m *model) View() tea.View {
-	w, h := m.w, m.h
-	if w < 20 || h < 6 {
-		v := tea.NewView("Resize terminal")
-		v.AltScreen = true
-		return v
-	}
-	s := m.s
+func (s *session) viewState() ([]event, []participant, string, time.Duration) {
 	s.mu.Lock()
-	events, status, latency := s.events, s.status, s.latency
+	defer s.mu.Unlock()
 	people := make([]participant, 0, len(s.people))
 	for _, p := range s.people {
 		people = append(people, p)
 	}
-	s.mu.Unlock()
+	return s.events, people, s.status, s.latency
+}
+
+func (m *model) sidebar(people []participant, connectionLine string, width int) []string {
 	sort.Slice(people, func(i, j int) bool {
 		if people[i].name == people[j].name {
 			return people[i].key < people[j].key
 		}
 		return people[i].name < people[j].name
 	})
-	inv := s.c.inv
-	side := 0
-	if w >= 88 && h >= 14 && m.reveal.IsZero() {
-		side = max(25, w/4)
+	if width == 0 {
+		// Reserve the same colors even when the sidebar is collapsed.
+		for _, person := range people {
+			m.colorIndex(person.key)
+		}
+		return nil
 	}
-	main := w - side
-	state := status
-	if latency > 0 {
-		state += fmt.Sprintf(" · %d ms", max(1, latency.Milliseconds()))
+	h := m.h
+	right := []string{
+		"  " + lip.NewStyle().Bold(true).Render("Room "+m.s.c.inv.id[:8]),
+		"  " + m.sub(connectionLine),
+		"  " + m.sub("End-to-end encrypted"),
+		"",
+		m.sub("  ONLINE"),
 	}
-	head := lip.NewStyle().Bold(true).Render("  room  " + inv.id[:8])
-	right := []string{"  " + lip.NewStyle().Bold(true).Render("Room "+inv.id[:8]), "  " + m.sub(state), "  " + m.sub("End-to-end encrypted"), "", m.sub("  ONLINE")}
 	for _, p := range people {
 		name := p.name
-		if p.key == s.c.key {
+		if p.key == m.s.c.key {
 			name += " (you)"
 		}
 		right = append(right, "  "+m.label(p.key, false, "• "+name))
 		if p.agent {
-			right = append(right, "  "+m.label(p.key, true, "• "+ansi.Truncate(p.name, max(1, side-14), "…")+"'s agent"))
+			agent := ansi.Truncate(p.name, max(1, width-14), "…") + "'s agent"
+			right = append(right, "  "+m.label(p.key, true, "• "+agent))
 		}
 	}
 	if len(right) > h-4 {
@@ -133,7 +154,31 @@ func (m *model) View() tea.View {
 	if m.s.hub != nil {
 		shortcut = "  Tab      Invite"
 	}
-	right = append(right, m.sub(shortcut), m.sub("  /export  Plaintext"), m.sub("  Ctrl+C   Leave"))
+	return append(right, m.sub(shortcut), m.sub("  /export  Plaintext"), m.sub("  Ctrl+C   Leave"))
+}
+
+func (m *model) heading(status, connectionLine string, side int) []string {
+	id := m.s.c.inv.id[:8]
+	memoryOnly := m.s.log != nil && m.s.log.file == nil
+	if !m.reveal.IsZero() {
+		if memoryOnly {
+			connectionLine = "Memory only · " + connectionLine
+		}
+		title := lip.NewStyle().Bold(true).Render("Room " + id + " · Invitation")
+		rows := []string{"  " + title + m.sub("   Ctrl+Y copy · Tab hide")}
+		url := m.shown.link()
+		for len(url) > 0 {
+			n := min(m.w-4, len(url))
+			rows = append(rows, "  "+url[:n])
+			url = url[n:]
+		}
+		return append(rows, m.sub("  One use · 5 min · Ctrl+N replaces link.  "+connectionLine+" · E2EE"), "")
+	}
+	if status != "Connected" {
+		return []string{m.sub("  " + status), ""}
+	}
+
+	var head string
 	if side > 0 {
 		head = m.sub("  CONVERSATION")
 	} else {
@@ -141,28 +186,44 @@ func (m *model) View() tea.View {
 		if m.s.hub != nil {
 			hint = " · Tab invite"
 		}
-		head += m.sub("   " + state + " · E2EE" + hint)
+		head = lip.NewStyle().Bold(true).Render("  room  " + id)
+		head += m.sub("   " + connectionLine + " · E2EE" + hint)
 	}
-	if s.log != nil && s.log.file == nil {
+	if memoryOnly {
 		head = m.sub("  Memory only · ") + head
 	}
-	if status != "Connected" {
-		head = m.sub("  " + status)
+	return []string{head, ""}
+}
+
+func (m *model) prompt(width int) string {
+	input := strings.ReplaceAll(m.input, "\n", " ↵ ")
+	if n := lip.Width(input) - (width - 7); n > 0 {
+		input = ansi.TruncateLeft(input, n, "…")
 	}
-	rows := []string{head, ""}
-	if !m.reveal.IsZero() {
-		if s.log != nil && s.log.file == nil {
-			state = "Memory only · " + state
-		}
-		rows = []string{"  " + lip.NewStyle().Bold(true).Render("Room "+inv.id[:8]+" · Invitation") + m.sub("   Ctrl+Y copy · Tab hide")}
-		url := m.shown.link()
-		for len(url) > 0 {
-			n := min(w-4, len(url))
-			rows = append(rows, "  "+url[:n])
-			url = url[n:]
-		}
-		rows = append(rows, m.sub("  One use · 5 min · Ctrl+N replaces link.  "+state+" · E2EE"), "")
+	return "  " + m.label(m.s.c.key, false, "›") + " " + input
+}
+
+func (m *model) View() tea.View {
+	w, h := m.w, m.h
+	if w < 20 || h < 6 {
+		v := tea.NewView("Resize terminal")
+		v.AltScreen = true
+		return v
 	}
+
+	events, people, status, latency := m.s.viewState()
+	connectionLine := status
+	if latency > 0 {
+		connectionLine += fmt.Sprintf(" · %d ms", max(1, latency.Milliseconds()))
+	}
+	side := 0
+	if w >= 88 && h >= 14 && m.reveal.IsZero() {
+		side = max(25, w/4)
+	}
+	main := w - side
+	right := m.sidebar(people, connectionLine, side)
+	rows := m.heading(status, connectionLine, side)
+
 	top := min(len(rows), h-3)
 	rows = rows[:top]
 	height := h - top - 2
@@ -179,16 +240,12 @@ func (m *model) View() tea.View {
 	for len(rows) < h-2 {
 		rows = append(rows, "")
 	}
-	rule := strings.Repeat("─", main-4)
-	if note != "" {
-		rule = note
+
+	if note == "" {
+		note = strings.Repeat("─", main-4)
 	}
-	input := strings.ReplaceAll(m.input, "\n", " ↵ ")
-	if n := lip.Width(input) - (main - 7); n > 0 {
-		input = ansi.TruncateLeft(input, n, "…")
-	}
-	prompt := "  " + m.label(s.c.key, false, "›") + " " + input
-	rows = append(rows, "  "+m.sub(rule), prompt)
+	prompt := m.prompt(main)
+	rows = append(rows, "  "+m.sub(note), prompt)
 	for i, row := range rows {
 		if side == 0 {
 			rows[i] = fit(row, w)
