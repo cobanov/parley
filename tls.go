@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"runtime"
 	"time"
 )
 
@@ -26,6 +27,19 @@ func ephemeral() (tls.Certificate, string, error) {
 	t := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(8 * time.Hour), KeyUsage: x509.KeyUsageDigitalSignature}
 	der, err := x509.CreateCertificate(rand.Reader, t, t, pub, priv)
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: priv}, digest(der), err
+}
+
+// macOS can keep a negative address record after the system nameservers
+// already return a valid address. Retry only the public relay, using those
+// same nameservers. TLS still verifies the original hostname.
+func dialRelay(ctx context.Context, network, address string) (net.Conn, error) {
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, network, address)
+	if err == nil || runtime.GOOS != "darwin" || address != publicRelay+":443" || ctx.Err() != nil {
+		return conn, err
+	}
+	d.Resolver = &net.Resolver{PreferGo: true}
+	return d.DialContext(ctx, network, address)
 }
 
 func client(pin string) *http.Client {
@@ -44,6 +58,7 @@ func client(pin string) *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
 			TLSClientConfig:        cfg,
+			DialContext:            dialRelay,
 			TLSHandshakeTimeout:    5 * time.Second,
 			ResponseHeaderTimeout:  9 * time.Second,
 			DisableKeepAlives:      true,

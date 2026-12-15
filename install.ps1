@@ -2,7 +2,7 @@
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $version = 'v0.2.0'
+    $version = 'v0.2.1'
     $url = "https://room.cobanov.dev/dl/$version"
     $cpu = $env:PROCESSOR_ARCHITEW6432
     if (!$cpu) { $cpu = $env:PROCESSOR_ARCHITECTURE }
