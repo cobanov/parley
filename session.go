@@ -42,6 +42,14 @@ var uncertain = errors.New("delivery unknown — check room read before retrying
 var expired = errors.New("room unavailable, full or expired")
 var storageError = errors.New("history write failed — disconnected")
 
+// Events are immutable once appended. Capture the slice and its wakeup
+// channel under the same lock so readers can do I/O without missing a change.
+func (s *session) transcript() ([]event, <-chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.events, s.changed
+}
+
 func (s *session) notify() {
 	close(s.changed)
 	s.changed = make(chan struct{})

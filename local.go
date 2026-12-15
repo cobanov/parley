@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -47,100 +46,123 @@ func localAPI(ctx context.Context, dir string, s *session) (func(), error) {
 	}
 	ep := endpoint{ln.Addr().String(), pin, b64.EncodeToString(random(32))}
 	path := filepath.Join(dir, "active.json")
-	// Only the process holding active.lock may replace a stale descriptor.
-	if previous, e := privateStat(path); e == nil {
-		if _, err = readEndpoint(path); err == nil {
-			err = removePrivate(path, previous)
-		}
-	} else if !os.IsNotExist(e) {
-		err = e
-	}
-	if err != nil {
-		ln.Close()
-		return nil, err
-	}
-	b, _ := json.Marshal(ep)
-	if err = writePrivate(path, b); err != nil {
-		ln.Close()
-		return nil, err
-	}
-	published, err := privateStat(path)
+	published, err := ep.publish(path)
 	if err != nil {
 		ln.Close()
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	go serve(ctx, ln, cert, ep.handler(s))
-	return func() { cancel(); removePrivate(path, published) }, nil
+	return func() {
+		cancel()
+		removePrivate(path, published)
+	}, nil
+}
+
+// Only the process holding active.lock may replace a stale descriptor.
+func (ep endpoint) publish(path string) (os.FileInfo, error) {
+	previous, err := privateStat(path)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	if previous != nil {
+		if _, err := readEndpoint(path); err != nil {
+			return nil, err
+		}
+		if err := removePrivate(path, previous); err != nil {
+			return nil, err
+		}
+	}
+	b, _ := json.Marshal(ep)
+	if err := writePrivate(path, b); err != nil {
+		return nil, err
+	}
+	return privateStat(path)
+}
+
+func (ep endpoint) accepts(r *http.Request) bool {
+	if r.Method != "POST" || !plainPath(r) || len(r.Header.Values("Origin")) != 0 {
+		return false
+	}
+	if len(r.Header.Values("Authorization")) != 1 || (r.URL.Path != "/send" && r.ContentLength != 0) {
+		return false
+	}
+	return equal(r.Header.Get("Authorization"), "Bearer "+ep.Token)
 }
 
 func (ep endpoint) handler(s *session) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" || !plainPath(r) || len(r.Header.Values("Origin")) != 0 ||
-			len(r.Header.Values("Authorization")) != 1 || r.URL.Path != "/send" && r.ContentLength != 0 ||
-			subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+ep.Token)) != 1 {
+		if !ep.accepts(r) {
 			http.NotFound(w, r)
 			return
 		}
-		rc := http.NewResponseController(w)
 		switch r.URL.Path {
 		case "/send":
-			rc.SetReadDeadline(time.Now().Add(5 * time.Second))
-			data, err := io.ReadAll(io.LimitReader(r.Body, maxText+1))
-			if err != nil || len(data) > maxText || !utf8.Valid(data) {
-				http.Error(w, "invalid text", 400)
-				return
-			}
-			if err = s.submit(r.Context(), string(data), true); err != nil {
-				http.Error(w, err.Error(), 409)
-				return
-			}
-			w.WriteHeader(204)
+			s.serveSend(w, r)
 		case "/read", "/watch":
-			watch := r.URL.Path == "/watch"
-			w.Header().Set("Content-Type", "application/x-ndjson")
-			enc := json.NewEncoder(w)
-			s.mu.Lock()
-			pos := 0
-			if watch {
-				pos = len(s.events)
-			}
-			for {
-				events, changed := s.events[pos:], s.changed
-				pos = len(s.events)
-				s.mu.Unlock()
-				if len(events) > 0 {
-					rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-				}
-				for _, e := range events {
-					if enc.Encode(e) != nil {
-						return
-					}
-				}
-				if !watch || rc.Flush() != nil {
-					return
-				}
-				select {
-				case <-r.Context().Done():
-					return
-				case <-s.done:
-					s.mu.Lock()
-					tail := s.events[pos:]
-					s.mu.Unlock()
-					for _, e := range tail {
-						if enc.Encode(e) != nil {
-							return
-						}
-					}
-					return
-				case <-changed:
-					s.mu.Lock()
-				}
-			}
+			s.serveTranscript(w, r)
 		default:
 			http.NotFound(w, r)
 		}
 	})
+}
+
+func (s *session) serveSend(w http.ResponseWriter, r *http.Request) {
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Second))
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxText+1))
+	if err != nil || len(data) > maxText || !utf8.Valid(data) {
+		http.Error(w, "invalid text", http.StatusBadRequest)
+		return
+	}
+	if err := s.submit(r.Context(), string(data), true); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *session) serveTranscript(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	rc := http.NewResponseController(w)
+	enc := json.NewEncoder(w)
+	write := func(events []event) error {
+		for _, e := range events {
+			if err := enc.Encode(e); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	watch := r.URL.Path == "/watch"
+	events, changed := s.transcript()
+	pos := 0
+	if watch {
+		pos = len(events) // Watch starts at the live tail.
+	}
+	for {
+		if pos < len(events) {
+			rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if write(events[pos:]) != nil {
+				return
+			}
+			pos = len(events)
+		}
+		if !watch || rc.Flush() != nil {
+			return
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-s.done:
+			// Shutdown can race the last notification. Drain it once.
+			final, _ := s.transcript()
+			write(final[pos:])
+			return
+		case <-changed:
+			events, changed = s.transcript()
+		}
+	}
 }
 
 func command(ctx context.Context, dir, action, text string, out io.Writer) error {
