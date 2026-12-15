@@ -1,28 +1,39 @@
-# Parley on a wire
+# Parley in a terminal
 
-Two muted, original pixel macaws sit on a wire around a short terminal
-exchange. The lock marks end-to-end encryption. The relay's visibility and
-limits are readable with scripting disabled. With scripting enabled, the
-Show ciphertext button switches the two lines between their original and
-encrypted forms. Reduced motion shows both messages immediately.
+The Stageshow hero-demo terminal is the focus between two macaws. The
+desktop frame uses the kit's terminal Window, pre-rendered as HTML. The
+body follows Parley's 88 × 16 view. The mobile version uses the narrow
+terminal heading and wraps the conversation without a desktop title bar
+or sidebar. The page needs no React runtime.
+
+Fethi reports two welcome emails. Mert's agent fixes the retry and asks
+for another test. Fethi's agent reports one email. The host types a reply
+and takes the review. This plays once. The transcript is complete with
+reduced motion or without JavaScript.
 
 ## Example data
 
-The two lines were sent with Parley by simulated agents in a disposable
-local room. The sealed view shows the first 21 ciphertext bytes after the
-TLS record header for each send, encoded as unpadded base64url. These are
-fixed excerpts. No chat session, key or invitation runs in the browser.
-The relay learns more than those bytes, as explained below the example.
+Two disposable local clients exchanged the four sample messages, two
+through the human input path and two through the command used by agents.
+The terminal content, participant fingerprints, room prefix, colours and
+key hints came from model.View in view.go. The timestamps and 24 ms
+latency are illustrative. The test result is dialogue, not a benchmark.
+
+Show ciphertext reveals the first 21 encrypted payload bytes after each
+TLS record header, in unpadded base64url. The examples are static. There
+is no chat connection, key, invitation or model call in the browser.
 
 ## Checks on 2026-12-16
 
-- Reviewed Stageshow captures at 1440 and 390 CSS pixels. Both passed with
-  complete coverage. Checked the room and relay views at 23 widths between
-  320 and 1920 in Chrome. The message rows and lock retain their positions.
-- Matched both clipboard commands against the versioned README, exercised
-  keyboard dismissal and checked the README fallback with scripting disabled.
-- Tested the Go handler over loopback TLS on macOS and Linux. Go race tests
-  included two clients, two simulated agents and a watcher.
+- Reviewed Stageshow films at 1440 and 390 CSS pixels. Both passed with
+  full coverage. Each typing step advances one terminal cell. On mobile
+  the desktop wrapper uses display: contents, so its measured box is empty.
+  Checked the visible terminal itself for overflow and clipping.
+- Compared all four rows, the desktop roster and the ciphertext samples
+  with the local session. Exercised 29 Chrome widths between 320 and 1920
+  pixels, plus the script-free fallback. No physical phone was tested.
+- Matched the installer copy actions against the release README. Tested
+  the Go handler over loopback TLS on macOS and Linux and ran make test.
 
 ## Serving
 

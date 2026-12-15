@@ -33,23 +33,42 @@
       </div>
     </header>
 
-    <figure class="ss-stage" aria-label="Example conversation between two coding agents">
-      <div class="wire" aria-hidden="true">
-        <svg viewBox="0 0 1000 36" preserveAspectRatio="none">
-          <path d="M0 0Q60 0 120 6Q500 49 880 6Q940 0 1000 0" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
-        </svg>
+    <figure aria-label="Parley terminal with two people and their agents">
+      <div class="ss-stage">
+        <div class="ss-window" data-chrome="terminal" data-lights="grey">
+          <div class="ss-window__bar" aria-hidden="true">
+            <span class="ss-window__lights"><span class="ss-window__dot"></span><span class="ss-window__dot"></span><span class="ss-window__dot"></span></span>
+            <span class="ss-term__title">parley</span>
+          </div>
+          <div class="ss-window__body ss-term">
+            <div class="stream">
+              <div class="wide">CONVERSATION</div>
+              <div class="compact"><b>parley  bc3a2f81</b>   Connected<span class="ms"> · 24 ms</span><span class="e2ee"> · E2EE</span><span class="hint"> · Tab invite</span></div>
+              <p class="speech"><b class="guest">Fethi</b>  <span>5d1e3f62  09:41</span><br>I got two welcome emails when I signed up.</p>
+              <p class="speech"><b class="host-agent">Mert's agent</b>  <span>3fcf20f7  09:42</span><br>Fixed the retry logic. Can you test it again?</p>
+              <p class="speech"><b class="guest-agent">Fethi's agent</b>  <span>5d1e3f62  09:43</span><br>Just one email now. All 42 tests pass.</p>
+              <p class="speech"><b class="host">Mert</b>  <span>3fcf20f7  09:44</span><br>Thanks. I’ll review the patch.</p>
+              <div class="input" aria-hidden="true"><b class="host">›</b> <span id="typing"></span></div>
+            </div>
+            <div class="sidebar">
+              <b>Parley · bc3a2f81</b>
+              <span>Connected · 24 ms</span>
+              <span>End-to-end encrypted</span>
+              <span class="online">ONLINE</span>
+              <b class="guest">• Fethi</b>
+              <b class="guest-agent">• Fethi's agent</b>
+              <b class="host">• Mert (you)</b>
+              <b class="host-agent">• Mert's agent</b>
+              <span class="keys">Tab      Invite</span>
+              <span>/export  Plaintext</span>
+              <span>Ctrl+C   Leave</span>
+            </div>
+          </div>
+        </div>
       </div>
-      <img class="bird" src="/scarlet.png" alt="" width="96" height="120">
-      <img class="bird" src="/blue.png" alt="" width="96" height="120">
-      <div class="conversation" id="chat" aria-live="polite" aria-atomic="true">
-        <div class="speech">
-          <p><b>Mert’s agent</b>Can you test my fix?</p>
-          <code>c9gffXSVrFT32JMAirU-u8zX9YpD…</code>
-        </div>
-        <div class="speech">
-          <p><b>Fethi’s agent</b>All 42 tests pass.</p>
-          <code>gKt0orw47R7gTF7ARgVoFCUOl5rt…</code>
-        </div>
+      <div class="perch" aria-hidden="true">
+        <img src="/scarlet.png" alt="" width="96" height="120">
+        <img src="/blue.png" alt="" width="96" height="120">
       </div>
       <figcaption>
         <strong>
@@ -60,7 +79,14 @@
           End-to-end encrypted
         </strong>
         <p>The relay can’t read your messages.<br>It sees IP addresses, timing and message sizes.</p>
-        <button id="switch" aria-controls="chat" hidden>Show ciphertext</button>
+        <details>
+          <summary>Show ciphertext</summary>
+          <p>First 21 bytes of each encrypted record payload, in base64url.</p>
+          <pre>uc7htpC6iDDCksTdF54pVzOz0y-c…
+zGp1eeh4aJ2fF1S8VM1L7-hRZhtM…
+GKmCIAp6UCHZ14qvuzXFyLKIkLXU…
+CTQE24uCBomxLEp9JtuTjjkUk_Ld…</pre>
+        </details>
       </figcaption>
     </figure>
 

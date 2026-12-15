@@ -1,10 +1,30 @@
-// The sealed view uses short excerpts of two local test messages on the wire.
-const toggle = document.querySelector('#switch')
-const chat = document.querySelector('#chat')
-toggle.hidden = false
-toggle.onclick = () => {
-  const sealed = chat.classList.toggle('sealed')
-  toggle.textContent = sealed ? 'Show messages' : 'Show ciphertext'
+// Play the last exchange once. Keep both rows in place while the host types.
+const motion = matchMedia('(prefers-reduced-motion: reduce)')
+const answer = document.querySelector('.speech .guest-agent').parentElement
+const reply = document.querySelector('.speech:last-of-type')
+const promptLine = document.querySelector('#typing')
+const text = reply.lastChild.textContent
+
+if (!motion.matches) {
+  answer.classList.add('waiting')
+  reply.classList.add('waiting')
+  let start
+  function play(now) {
+    start ??= now
+    const elapsed = motion.matches ? Infinity : now - start
+    answer.classList.toggle('waiting', elapsed < 1350)
+    if (elapsed >= 5800) {
+      promptLine.textContent = ''
+      reply.classList.remove('waiting')
+      return
+    }
+    if (elapsed >= 3100) {
+      const part = text.slice(0, Math.floor((elapsed - 3100) / 70))
+      if (promptLine.textContent !== part) promptLine.textContent = part
+    }
+    requestAnimationFrame(play)
+  }
+  requestAnimationFrame(play)
 }
 
 const dialog = document.querySelector('dialog')
