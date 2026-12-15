@@ -15,7 +15,10 @@ import (
 	"github.com/coder/websocket"
 )
 
-const ticketLife = 5 * time.Minute
+const (
+	ticketLife   = 5 * time.Minute
+	maxKnownKeys = 4096
+)
 
 var denied = errors.New("invitation expired, already used or invalid")
 var handshakeError = errors.New("cannot authenticate room creator")
@@ -192,7 +195,10 @@ func (h *coordinator) enroll(key string, ticket []byte) chan []byte {
 		return nil
 	}
 	if !h.known[key] {
-		if len(h.known) >= 4096 || len(h.online) >= 16 || time.Now().After(h.until) || !equal(b64.EncodeToString(ticket), h.ticket) {
+		if len(h.known) >= maxKnownKeys || len(h.online) >= maxParticipants {
+			return nil
+		}
+		if time.Now().After(h.until) || !equal(b64.EncodeToString(ticket), h.ticket) {
 			return nil
 		}
 		h.ticket = ""
@@ -298,7 +304,7 @@ func (h *coordinator) standby(ctx context.Context, create bool) (*websocket.Conn
 }
 
 func (h *coordinator) listen(ctx context.Context, ws *websocket.Conn) {
-	slots := make(chan struct{}, 16)
+	slots := make(chan struct{}, maxParticipants)
 	for {
 		if ws != nil {
 			timeout, cancel := context.WithTimeout(ctx, 45*time.Second)

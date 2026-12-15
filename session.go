@@ -321,7 +321,7 @@ func (s *session) online(parent context.Context, conn *link) error {
 			if err != nil || s.high[e.Key] >= e.Seq {
 				continue
 			}
-			if _, known := s.high[e.Key]; !known && len(s.high) >= 4096 && e.Key != s.c.key {
+			if _, known := s.high[e.Key]; !known && len(s.high) >= maxKnownKeys && e.Key != s.c.key {
 				continue
 			}
 			if err := s.record(e); err != nil {

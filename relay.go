@@ -17,7 +17,11 @@ import (
 	"github.com/coder/websocket"
 )
 
-const lifetime = 6 * time.Hour
+const (
+	lifetime           = 6 * time.Hour
+	maxParticipants    = 16
+	maxFramesPerSecond = 96
+)
 
 // Each pair is one byte stream between a guest and the creator. The relay
 // does not terminate the inner TLS connection or see the redemption ticket.
@@ -44,7 +48,12 @@ type relay struct {
 }
 
 func newRelay(single string) *relay {
-	return &relay{rooms: map[string]*channel{}, single: single, slots: make(chan struct{}, 512), grace: time.Minute}
+	return &relay{
+		rooms:  make(map[string]*channel),
+		single: single,
+		slots:  make(chan struct{}, 512),
+		grace:  time.Minute,
+	}
 }
 
 func (r *relay) expire(id string, ch *channel, emptyOnly bool) {
@@ -80,13 +89,17 @@ func (r *relay) admit(id, token, owner string, create bool, p *peer) *channel {
 	if ch == nil || !equal(token, ch.token) || p.host && !equal(owner, ch.owner) {
 		return nil
 	}
-	n := 0
+	limit := maxParticipants
+	if p.host {
+		limit++ // The creator keeps one standby socket for the next pair.
+	}
+	sameSide := 0
 	for m := range ch.members {
 		if m.host == p.host {
-			n++
+			sameSide++
 		}
 	}
-	if n >= 16 && (!p.host || n >= 17) {
+	if sameSide >= limit {
 		return nil
 	}
 	if ch.idle != nil {
@@ -158,9 +171,9 @@ func validUpgrade(req *http.Request) bool {
 }
 
 func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	id := strings.TrimPrefix(req.URL.Path, "/r/")
+	id, roomPath := strings.CutPrefix(req.URL.Path, "/r/")
 	token, owner := req.Header.Get("Room-Access"), req.Header.Get("Room-Owner")
-	if !validUpgrade(req) || req.Header.Get("Room-Version") != "2" || !strings.HasPrefix(req.URL.Path, "/r/") || !validID(id) || !validKey(token) {
+	if !validUpgrade(req) || req.Header.Get("Room-Version") != "2" || !roomPath || !validID(id) || !validKey(token) {
 		http.NotFound(w, req)
 		return
 	}
@@ -168,7 +181,7 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	case r.slots <- struct{}{}:
 		defer func() { <-r.slots }()
 	default:
-		w.WriteHeader(503)
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	ctx, stop := context.WithCancel(req.Context())
@@ -177,7 +190,7 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	create := req.Header.Get("Room-Create") == "1"
 	ch := r.admit(id, token, owner, create, p)
 	if ch == nil {
-		w.WriteHeader(403)
+		w.WriteHeader(http.StatusForbidden)
 		return
 	}
 	defer r.leave(id, ch, p)
@@ -192,55 +205,63 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	p.conn = c
 	c.SetReadLimit(maxFrame)
 	// A host waits with an empty stream. Each side has one reader.
-	if p.host {
-		if err = c.Write(ctx, websocket.MessageBinary, []byte("ready")); err != nil {
-			return
-		}
+	if p.host && c.Write(ctx, websocket.MessageBinary, []byte("ready")) != nil {
+		return
 	}
+
 	// Start reading before pairing so a closed creator cannot leave a
 	// phantom standby connection behind.
 	frames := make(chan []byte, 1)
 	eof := make(chan struct{})
-	go func() {
-		// The last encrypted record (including an admission refusal) must
-		// be forwarded before canceling the other direction on EOF.
-		defer close(eof)
-		defer close(frames)
-		for {
-			timeout, cancel := context.WithTimeout(ctx, 55*time.Second)
-			typ, b, err := c.Read(timeout)
-			cancel()
-			if err != nil || typ != websocket.MessageBinary || len(b) == 0 {
-				return
-			}
-			select {
-			case frames <- b:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
+	go readFrames(ctx, c, frames, eof)
 	r.pair(ch, p)
-	var other *peer
+	other := p.waitForPair(ctx, eof)
+	if other == nil {
+		return
+	}
+	defer other.stop()
+	if !p.host && other.conn.Write(ctx, websocket.MessageBinary, []byte("paired")) != nil {
+		return
+	}
+	forwardFrames(ctx, other.conn, frames)
+}
+
+func (p *peer) waitForPair(ctx context.Context, eof <-chan struct{}) *peer {
 	wait := 8 * time.Second
 	if p.host {
 		wait = 35 * time.Second
 	}
 	select {
+	case other := <-p.paired:
+		return other
 	case <-ctx.Done():
-		return
 	case <-eof:
-		return
 	case <-time.After(wait):
-		return
-	case other = <-p.paired:
 	}
-	defer other.stop()
-	if !p.host {
-		if err = other.conn.Write(ctx, websocket.MessageBinary, []byte("paired")); err != nil {
+	return nil
+}
+
+// EOF stops a waiting peer. After pairing, drain the buffered frame before
+// stopping the reverse stream so a final admission refusal reaches the guest.
+func readFrames(ctx context.Context, from *websocket.Conn, frames chan<- []byte, eof chan<- struct{}) {
+	defer close(eof)
+	defer close(frames)
+	for {
+		timeout, cancel := context.WithTimeout(ctx, 55*time.Second)
+		typ, frame, err := from.Read(timeout)
+		cancel()
+		if err != nil || typ != websocket.MessageBinary || len(frame) == 0 {
+			return
+		}
+		select {
+		case frames <- frame:
+		case <-ctx.Done():
 			return
 		}
 	}
+}
+
+func forwardFrames(ctx context.Context, to *websocket.Conn, frames <-chan []byte) {
 	start := time.Now()
 	n := 0
 	for {
@@ -258,11 +279,11 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			n = 0
 		}
 		n++
-		if n > 96 {
+		if n > maxFramesPerSecond {
 			return
 		}
 		timeout, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err = other.conn.Write(timeout, websocket.MessageBinary, b)
+		err := to.Write(timeout, websocket.MessageBinary, b)
 		cancel()
 		if err != nil {
 			return
