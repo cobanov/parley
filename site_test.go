@@ -20,6 +20,9 @@ func TestLandingPage(t *testing.T) {
 	const browser = "text/html,application/xhtml+xml,*/*;q=0.8"
 	for path, media := range siteFiles {
 		w := serve(dir, path, browser)
+		if w.Header().Get("Cache-Control") != "no-store, no-transform" {
+			t.Errorf("unexpected cache policy for %s", path)
+		}
 		if w.Code != 200 || w.Header().Get("Content-Type") != media || w.Body.Len() == 0 {
 			t.Errorf("missing or mistyped site asset %s", path)
 		}

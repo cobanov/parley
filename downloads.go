@@ -102,6 +102,8 @@ func downloads(next http.Handler, dir string) http.Handler {
 		}
 		if media != "" {
 			w.Header().Set("Content-Type", media)
+			// Keep proxies from injecting analytics into the landing page.
+			w.Header().Set("Cache-Control", "no-store, no-transform")
 		}
 		if path == "/" {
 			const assets = "; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'"
