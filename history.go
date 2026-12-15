@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"crypto/aes"
 	"crypto/cipher"
 	"encoding/json"
 	"errors"
@@ -9,87 +10,29 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
-
-	"github.com/gofrs/flock"
 )
 
-func stateDir() (string, error) {
-	dir := os.Getenv("ROOM_HOME")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		switch runtime.GOOS {
-		case "windows":
-			dir = filepath.Join(os.Getenv("LOCALAPPDATA"), "room")
-		case "darwin":
-			dir = filepath.Join(home, "Library", "Application Support", "room")
-		default:
-			dir = filepath.Join(home, ".local", "state", "room")
-		}
-	}
-	if !filepath.IsAbs(dir) {
-		return "", errors.New("ROOM_HOME must be absolute")
-	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", err
-	}
-	st, err := os.Lstat(dir)
-	if err != nil || !st.IsDir() || !privateOwner(st) {
-		return "", errors.New("use a private state directory (0700)")
-	}
-	return filepath.EvalSymlinks(dir)
-}
-
-func acquire(dir string) (*flock.Flock, error) {
-	path := filepath.Join(dir, "active.lock")
-	before, err := privateStat(path)
-	if err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	f := flock.New(path)
-	ok, err := f.TryLock()
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, errors.New("close the active room first or use another ROOM_HOME")
-	}
-	after, err := f.Stat()
-	if err != nil || !after.Mode().IsRegular() || !privateOwner(after) || before != nil && !os.SameFile(before, after) {
-		f.Close()
-		return nil, unsafeState
-	}
-	return f, nil
-}
-
-func writePrivate(path string, b []byte) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	created, err := f.Stat()
-	if err == nil {
-		_, err = f.Write(b)
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		removePrivate(path, created)
-	}
-	return err
-}
+const maxEvents = 20000
 
 type journal struct {
 	file  *os.File
 	box   cipher.AEAD
 	id    string
 	count int
+}
+
+func aead(key []byte) cipher.AEAD {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		panic(err)
+	}
+	a, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		panic(err)
+	}
+	return a
 }
 
 func (j *journal) aad() []byte { return []byte(fmt.Sprintf("history/v1/%s/%d", j.id, j.count)) }

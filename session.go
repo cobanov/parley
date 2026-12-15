@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-const maxEvents = 20000
-
 type participant struct {
 	key, name string
 	agent     bool

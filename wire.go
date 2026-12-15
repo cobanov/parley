@@ -2,8 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -104,18 +102,6 @@ func validKey(s string) bool {
 }
 
 func (i invite) access() string { return digest([]byte(domain + "admit/" + i.identity)) }
-
-func aead(key []byte) cipher.AEAD {
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		panic(err)
-	}
-	a, err := cipher.NewGCMWithRandomNonce(block)
-	if err != nil {
-		panic(err)
-	}
-	return a
-}
 
 func clean(s string) string {
 	return strings.Map(func(r rune) rune {
