@@ -147,7 +147,15 @@ type coordinator struct {
 }
 
 func newCoordinator(c *codec) *coordinator {
-	return &coordinator{codec: c, ticket: c.inv.secret, until: time.Now().Add(ticketLife), owner: b64.EncodeToString(random(32)), known: map[string]bool{c.key: true}, online: map[string]chan []byte{}, high: map[string]uint64{}}
+	return &coordinator{
+		codec:  c,
+		ticket: c.inv.secret,
+		until:  time.Now().Add(ticketLife),
+		owner:  b64.EncodeToString(random(32)),
+		known:  map[string]bool{c.key: true},
+		online: make(map[string]chan []byte),
+		high:   make(map[string]uint64),
+	}
 }
 
 func (h *coordinator) invitation(rotate bool) invite {
@@ -162,6 +170,7 @@ func (h *coordinator) invitation(rotate bool) invite {
 	i.secret = h.ticket
 	return i
 }
+
 func (h *coordinator) redact(text string) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -225,6 +234,16 @@ func (h *coordinator) dispatch(key string, q chan []byte, b []byte) bool {
 	return true
 }
 
+func (h *coordinator) disconnect(key string, q chan []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	// A slow peer may already have been evicted and reconnected.
+	if h.online[key] == q {
+		delete(h.online, key)
+		close(q)
+	}
+}
+
 func (h *coordinator) servePeer(ctx context.Context, ws *websocket.Conn) {
 	defer ws.CloseNow()
 	cfg := &tls.Config{
@@ -255,14 +274,7 @@ func (h *coordinator) servePeer(ctx context.Context, ws *websocket.Conn) {
 		l.stream.Write([]byte{0})
 		return
 	}
-	defer func() {
-		h.mu.Lock()
-		if h.online[key] == q {
-			delete(h.online, key)
-			close(q)
-		}
-		h.mu.Unlock()
-	}()
+	defer h.disconnect(key, q)
 	if _, err = l.stream.Write([]byte{1}); err != nil {
 		return
 	}
@@ -298,23 +310,32 @@ func (h *coordinator) standby(ctx context.Context, create bool) (*websocket.Conn
 	return ws, nil
 }
 
+// A standby socket belongs to the listener until pairing succeeds.
+// The serving goroutine then owns both the socket and its capacity slot.
+func (h *coordinator) acceptPair(ctx context.Context, ws *websocket.Conn, slots chan struct{}) {
+	timeout, cancel := context.WithTimeout(ctx, 45*time.Second)
+	_, reply, err := ws.Read(timeout)
+	cancel()
+	if err != nil || string(reply) != "paired" {
+		ws.CloseNow()
+		return
+	}
+	select {
+	case slots <- struct{}{}:
+		go func() {
+			defer func() { <-slots }()
+			h.servePeer(ctx, ws)
+		}()
+	default:
+		ws.CloseNow()
+	}
+}
+
 func (h *coordinator) listen(ctx context.Context, ws *websocket.Conn) {
 	slots := make(chan struct{}, maxParticipants)
 	for {
 		if ws != nil {
-			timeout, cancel := context.WithTimeout(ctx, 45*time.Second)
-			_, b, err := ws.Read(timeout)
-			cancel()
-			if err == nil && string(b) == "paired" {
-				select {
-				case slots <- struct{}{}:
-					go func(c *websocket.Conn) { defer func() { <-slots }(); h.servePeer(ctx, c) }(ws)
-				default:
-					ws.CloseNow()
-				}
-			} else {
-				ws.CloseNow()
-			}
+			h.acceptPair(ctx, ws, slots)
 		}
 		if ctx.Err() != nil {
 			return
