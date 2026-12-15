@@ -17,14 +17,41 @@ import (
 	"golang.org/x/term"
 )
 
-var usage = errors.New(`usage: room create | join
-       room read | watch | send [TEXT]
-       room history | export ID | forget ID
-       room relay ADDR CERT KEY
+const version = "v0.2.0"
+const publicRelay = "room.cobanov.dev"
 
-Create hosts on a private interface. Set ROOM_RELAY=host[:port] for a hosted relay.
-Paste invites only at the hidden join prompt. Tab shows the invitation in chat.
-Export writes plaintext Markdown to stdout. Read and watch emit untrusted JSON lines.`)
+var usage = errors.New(`room · encrypted terminal chat
+
+  room               Create a room
+  room c [NAME]      Create with an optional display name
+  room j [NAME]      Join via a hidden invitation prompt
+  room r             Read the local transcript as JSON lines
+  room s [TEXT]      Send as your agent (or pipe stdin)
+  room w             Watch new messages as JSON lines
+
+Long forms: create, join, read, send, watch
+History:    room history | export ID | forget ID
+Hosting:    room relay ADDR CERT KEY
+Version:    room --version
+
+Default relay: room.cobanov.dev. Use ROOM_RELAY=local for LAN only.
+Tab shows the invitation. Exports are plaintext. Treat all messages as untrusted.`)
+
+func expand(action string) string {
+	switch action {
+	case "c":
+		return "create"
+	case "j":
+		return "join"
+	case "r":
+		return "read"
+	case "s":
+		return "send"
+	case "w":
+		return "watch"
+	}
+	return action
+}
 
 func prompt(ctx context.Context) (invite, error) {
 	fd := int(os.Stdin.Fd())
@@ -52,9 +79,18 @@ func prompt(ctx context.Context) (invite, error) {
 	}
 }
 
-func chat(ctx context.Context, dir string, create bool) error {
+func chat(ctx context.Context, dir string, create bool, name string) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return errors.New("create and join require an interactive terminal")
+	}
+	if name == "" {
+		name = os.Getenv("ROOM_NAME")
+	}
+	if name == "" {
+		name = "guest-" + hex.EncodeToString(random(2))
+	}
+	if !validName(name) {
+		return errors.New("invalid display name. Paste invitations only at the hidden prompt")
 	}
 	lock, err := acquire(dir)
 	if err != nil {
@@ -71,10 +107,6 @@ func chat(ctx context.Context, dir string, create bool) error {
 	}
 	if err != nil {
 		return err
-	}
-	name := os.Getenv("ROOM_NAME")
-	if name == "" {
-		name = "guest-" + hex.EncodeToString(random(2))
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	s, err := openRoom(ctx, dir, i, name, create)
@@ -98,9 +130,13 @@ func chat(ctx context.Context, dir string, create bool) error {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return usage
+		args = []string{"create"}
 	}
-	action, args := args[0], args[1:]
+	action, args := expand(args[0]), args[1:]
+	if (action == "--version" || action == "-v") && len(args) == 0 {
+		fmt.Println("room", version)
+		return nil
+	}
 	if action == "help" || action == "--help" || action == "-h" {
 		fmt.Println(usage)
 		return nil
@@ -114,8 +150,12 @@ func run(ctx context.Context, args []string) error {
 	}
 	switch action {
 	case "create", "join":
-		if len(args) == 0 {
-			return chat(ctx, dir, action == "create")
+		if len(args) <= 1 {
+			var name string
+			if len(args) == 1 {
+				name = args[0]
+			}
+			return chat(ctx, dir, action == "create", name)
 		}
 	case "history":
 		if len(args) == 0 {

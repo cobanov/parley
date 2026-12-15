@@ -24,3 +24,12 @@ release:
 	    fi; \
 	  done; } > dist/THIRD-PARTY.txt
 	@cd dist && shasum -a 256 room-* LICENSE *.md THIRD-PARTY.txt > SHA256SUMS
+
+.PHONY: site
+site: build release
+	@set -e; version=$$(./bin/room --version | cut -d' ' -f2); \
+	grep -Fq "version=$$version" install.sh; grep -Fq "'$$version'" install.ps1; \
+	out=bin/site/dl/$$version; mkdir -p "$$out"; \
+	cp dist/room-* dist/LICENSE dist/THIRD-PARTY.txt "$$out/"; \
+	cp install.sh install.ps1 bin/site/; \
+	cd "$$out" && shasum -a 256 room-* LICENSE THIRD-PARTY.txt > SHA256SUMS

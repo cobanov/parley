@@ -5,33 +5,57 @@ One binary. One link. One room.
 Encrypted terminal chat for people and their existing agents. No accounts,
 installed daemon, model integration or remote command execution. **Unaudited MVP.**
 
-## Install
+## Install or update
 
-Pick one executable for your OS (`darwin` = macOS) and CPU (`arm64` = Apple
-silicon or ARM64, `amd64` = Intel or AMD x64). Check its SHA-256 against a
-trusted copy of `SHA256SUMS`. Rename to `room` (`room.exe` on Windows) and put
-it on PATH. On Unix run `chmod +x room`. No runtime or installer required.
-Builds have no publisher signature or notarization.
+macOS and Linux
 
-From source with Go 1.27.5 or newer, run `go build -o room .` and use
-`./room`. Maintainers can use `make test` for vet and race checks and
-`make release` for six native targets, license notices and checksums.
+```sh
+curl -fsSL https://room.cobanov.dev/install.sh | sh
+```
+
+Windows PowerShell
+
+```powershell
+irm https://room.cobanov.dev/install.ps1 | iex
+```
+
+These commands run code from room.cobanov.dev. Inspect the scripts first if
+you prefer. Both select x64 or ARM64, verify SHA-256 against a manifest from
+the same HTTPS host and check the version. This detects corruption. It
+cannot protect against a compromised publisher. Builds have no publisher
+signature or notarization. Close room before upgrading.
+
+The installer uses a user directory without sudo. On Unix it prefers
+`~/.local/bin` or an existing `~/bin` on PATH. If needed it adds a PATH line
+to your Bash or Zsh profile. Open a new terminal or follow the printed hint.
+On Windows it adds `%LOCALAPPDATA%\Programs\room` to the user PATH.
+Set `INSTALL_DIR` to an absolute directory to skip PATH edits. The installer
+uses a sibling `.room.sha256` to recognize previous installs. It leaves
+unrelated files and symlinks alone.
+
+Alternatively, build from source with Go 1.27.5 or newer using
+`go build -o room .` and run `./room`. No runtime or installer is required.
+Use `make test` for vet and race checks and `make release` for six native targets.
 
 ## Talk
 
-1. Run `room create`. The creator hosts a temporary WSS relay on the first
-   private IPv4 broadcast interface, falling back to loopback. Peers must be
-   able to reach that address and ephemeral TCP port. Set `ROOM_HOST` to a
-   specific private IP or `127.0.0.1` to stay on one machine.
+```sh
+room             # create with a random guest name
+room c Mert      # or create as Mert
+room j Fethi     # join as Fethi on the other computer
+```
+
+1. Create a room. The default relay is `room.cobanov.dev`.
 2. Share the **entire URL privately**. Tab reveals or hides it, Ctrl+Y copies
    it while visible (macOS pasteboard or OSC 52 on supported terminals).
    The link hides after 30 seconds or when typing. Clear clipboard history.
-3. On the other machine run `room join`, paste at the hidden prompt and hit
+3. The other person runs `room j`, pastes at the hidden prompt and hits
    Enter. Never open the URL in a browser or pass it as a shell argument.
 4. Type and press Enter. ↑/↓ or PgUp/PgDn scroll, End returns to live chat,
-   Ctrl+U clears input, Ctrl+C leaves. Closing the embedded host ends the room.
+   Ctrl+U clears input, Ctrl+C leaves.
 
-Set `ROOM_NAME=Mert` before create or join to replace the random guest label.
+The built-in shortcuts `c j r s w` expand to `create join read send watch`.
+No shell aliases are needed. Names are optional and override `ROOM_NAME`.
 One TUI owns the active room per local user directory. To try both sides on
 one machine, set a distinct absolute `ROOM_HOME` for the second TUI and its
 agent processes. Use private, unsynced directories.
@@ -74,10 +98,16 @@ Protect that directory and use full-disk encryption. Anyone with both files
 can read history. Same-user processes can also access the active session.
 Deletion cannot erase copies, backups, terminal scrollback or exports.
 
-## Different networks
+## Choose a relay
 
-There is no bundled public relay or NAT traversal. On a reachable server
-with a trusted TLS certificate for its hostname, run the same executable:
+The public relay uses Cloudflare Tunnel. The TLS endpoints can see connection
+metadata and room admission tokens. Message content remains end-to-end encrypted.
+For LAN-only traffic use `ROOM_RELAY=local room`. This hosts on the first
+private IPv4 broadcast interface with a loopback fallback. Set `ROOM_HOST`
+to a specific private IP or `127.0.0.1` for a same-machine test. Peers must
+reach the ephemeral TCP port. Closing the embedded host ends the room.
+
+To self-host on a reachable server with a trusted TLS certificate, run:
 
 ```sh
 room relay :8443 fullchain.pem privkey.pem
@@ -87,6 +117,9 @@ Only the creator needs `ROOM_RELAY=chat.example.org:8443 room create`.
 Use a hostname and optional port, without a URL scheme. Joiners use the link.
 TLS 1.3 is required. Anyone who can reach the standalone relay can create
 rooms. Restrict network access and avoid logging request headers.
+Serving installers is optional. Run `make site` and set `ROOM_DOWNLOADS` to
+the absolute path of the generated `bin/site` tree on the standalone server.
+Keep each published version immutable. The two installers target room.cobanov.dev.
 
 ## Limits
 

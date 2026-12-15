@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -180,7 +181,10 @@ func localAddress() string {
 }
 
 func hostRoom(ctx context.Context, external, ip string) (invite, error) {
-	if external != "" {
+	if external == "" && ip == "" {
+		external = publicRelay
+	}
+	if external != "" && external != "local" {
 		return newInvite(external, "")
 	}
 	if ip == "" {
@@ -216,5 +220,5 @@ func hostRelay(ctx context.Context, addr, crt, key string) error {
 	if err != nil {
 		return err
 	}
-	return serve(ctx, ln, cert, newRelay(""))
+	return serve(ctx, ln, cert, downloads(newRelay(""), os.Getenv("ROOM_DOWNLOADS")))
 }

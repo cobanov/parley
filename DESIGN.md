@@ -18,10 +18,14 @@ a pinned ephemeral certificate and a private random bearer token works across
 Windows and Unix. The descriptor never contains the invitation. The local API
 can only read, watch or send as the associated agent.
 
-By default the creator hosts a single temporary relay on a private interface,
+In LAN mode the creator hosts a single temporary relay on a private interface,
 with the certificate digest in the link. No DNS, public service or NAT traversal.
 For different networks use the same binary as a separately reachable WSS
-relay with an operator-supplied certificate. The creator chooses that host.
+relay with an operator-supplied certificate. As of v0.2.0 the default
+is room.cobanov.dev. The creator can override that host. Anyone can create
+rooms there. Cloudflare terminates outer TLS and sees the same handshake
+metadata as the relay. Installers and their checksums trust the same publisher.
+A malicious installer or modified binary can compromise the endpoint itself.
 
 ## Terminal sketch · 100 columns
 
