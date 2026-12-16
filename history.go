@@ -230,6 +230,10 @@ func escapeMarkdown(s string) string {
 }
 
 func markdown(id string, events []event) []byte {
+	tags := make(nameTags)
+	for _, e := range events {
+		tags.add(e.Name, e.Key)
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Room — %s\n", id)
 	date := ""
@@ -239,7 +243,8 @@ func markdown(id string, events []event) []byte {
 			date = d
 			fmt.Fprintf(&b, "\n%s\n", d)
 		}
-		fmt.Fprintf(&b, "\n## %s · %s · %s\n\n", escapeMarkdown(e.label()), t.Format(time.TimeOnly), short(e.Key))
+		label := escapeMarkdown(e.Name) + tags.suffix(e.Name, e.Key, e.Agent)
+		fmt.Fprintf(&b, "\n## %s · %s · %s\n\n", label, t.Format(time.TimeOnly), short(e.Key))
 		for _, line := range strings.Split(redactLinks(e.Text), "\n") {
 			fmt.Fprintln(&b, "> "+escapeMarkdown(line))
 		}

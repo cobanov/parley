@@ -63,3 +63,76 @@ func TestHostedInvitationFitsOneLine(t *testing.T) {
 		t.Fatal("hosted invitation wrapped or clipped at 120 columns")
 	}
 }
+
+func TestInvitationsStayHiddenUnlessRevealed(t *testing.T) {
+	i := invitation(t)
+	c := newCodec(i, "Mert")
+	s := &session{c: c, hub: newCoordinator(c), status: "Connected", changed: make(chan struct{})}
+	m := &model{s: s, w: 110, h: 18, colors: map[string]int{}}
+	content := func() string { return ansi.Strip(m.View().Content) }
+	m.Init()
+	if strings.Contains(content(), i.secret) || !strings.Contains(content(), "Ctrl+Y") {
+		t.Fatal("startup should offer copy without exposing an invite")
+	}
+	if m.copyInvitation() == nil || !m.reveal.IsZero() || !s.hub.current(i.secret) {
+		t.Fatal("hidden copy must reuse a pending invite")
+	}
+	m.show()
+	m.handleKey(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	fresh := s.hub.invitation(false)
+	if s.hub.current(i.secret) || !m.reveal.IsZero() || strings.Contains(content(), fresh.secret) {
+		t.Fatal("replacement exposed the link or kept the old one")
+	}
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyTab})
+	if !strings.Contains(content(), fresh.secret) {
+		t.Fatal("Tab did not reveal the replacement")
+	}
+	m.copyInvitation()
+	if strings.Contains(content(), fresh.secret) {
+		t.Fatal("copy left the link on screen")
+	}
+	s.hub = nil
+	if m.copyInvitation() != nil {
+		t.Fatal("guest was able to issue an invitation")
+	}
+}
+
+func TestNamesakeLabels(t *testing.T) {
+	// These two keys deliberately hash to the same four digits.
+	const a, b = "user-48", "user-97"
+	tags := make(nameTags)
+	tags.add("Mert", b)
+	tags.add("Mert", b)
+	if tags.suffix("Mert", b, false) != "" {
+		t.Fatal("a single user was numbered")
+	}
+	tags.add("mert", a)
+	if tags.suffix("Mert", a, true) != "#7686's agent" || tags.suffix("Mert", b, false) != "#7687" {
+		t.Fatal("case or number collision was not resolved")
+	}
+	if validName("Mert#7686") {
+		t.Fatal("participant can supply a display tag")
+	}
+	c := newCodec(invitation(t), "Fethi")
+	s := &session{c: c, status: "Connected", people: map[string]participant{
+		a: {a, "Mert", true, time.Now()}, b: {b, "Mert", true, time.Now()},
+	}}
+	s.events = []event{{Key: a, Name: "Mert", Text: "hello"}, {Key: b, Name: "Mert", Agent: true, Text: "hi"}}
+	m := &model{s: s, w: 88, h: 20, colors: map[string]int{}}
+	screen := ansi.Strip(m.View().Content)
+	export := string(markdown(c.inv.id, s.events))
+	for _, label := range []string{"Mert#7686", "Mert#7687's agent"} {
+		if strings.Count(screen, label) < 2 || !strings.Contains(export, label) {
+			t.Fatalf("inconsistent display of %q", label)
+		}
+	}
+	delete(s.people, a)
+	m.w = 42
+	if !strings.Contains(ansi.Strip(m.View().Content), "Mert#7687's agent") || s.events[1].Name != "Mert" {
+		t.Fatal("tags changed on leave, or the signed name was modified")
+	}
+	long := taggedName("長い名前長い名前長い名前", "#1234's agent", 19)
+	if lip.Width(long) > 19 || !strings.HasSuffix(long, "#1234's agent") {
+		t.Fatal("truncation hid the tag")
+	}
+}

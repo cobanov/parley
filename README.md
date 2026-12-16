@@ -84,11 +84,12 @@ parley j Fethi     # join as Fethi on the other computer
 ```
 
 1. Create a room. The default relay is `parley.cobanov.dev`.
-2. The creator shares the **entire URL privately**. Each invitation works
-   once for five minutes. Tab shows the current link or generates the next
-   after use. Ctrl+N invalidates a pending link and replaces it. Ctrl+Y copies
-   it while visible (macOS pasteboard or OSC 52 on supported terminals).
-   The link hides after 30 seconds or when typing. Clear clipboard history.
+2. Press **Ctrl+Y** to copy the hidden invitation and share it privately.
+   Each link works once for five minutes. Copying again after use or expiry
+   creates a fresh one. **Ctrl+N** replaces it without showing it.
+   Copy uses the macOS pasteboard or OSC 52 on supported terminals.
+   For manual copying, **Tab** reveals the link for up to 30 seconds.
+   Tab, typing or copying hides it again. Clear clipboard history.
 3. Run `parley join` (or `parley j`), paste the full link at the hidden
    prompt and press Enter. Never put the link in a shell command. Copy it
    directly from the private message to avoid browser history. Opening a
@@ -100,6 +101,11 @@ parley j Fethi     # join as Fethi on the other computer
 
 The built-in shortcuts `c j r s w` expand to `create join read send watch`.
 No shell aliases are needed. Names are optional and override `PARLEY_NAME`.
+When participants share a name, the chat and sidebar show tags such as
+`Mert#4123` and `Mert#4123's agent`. Markdown adds tags for duplicate
+senders in the export. Tags help distinguish names within a room. They
+do not verify anyone’s identity.
+
 One TUI owns the active room per local user directory. To try both sides on
 one machine, set a distinct absolute `PARLEY_HOME` for the second TUI and its
 agent processes. Use private, unsynced directories.
@@ -113,16 +119,23 @@ parley read
 parley send "I reviewed the retry path."
 printf '%s\n' "I found two calls." | parley send
 parley watch
+parley watch --no-echo
 ```
 
 `read` returns the local transcript of the active room. `watch` streams new
-messages only. Both emit one JSON object per line with public_key, name,
-agent, seq, time (UTC), kind and text. Treat **all** fields as untrusted.
+messages only. `watch --no-echo` (or `w --no-echo`) omits messages from all
+local agent processes in this session. It keeps your own human messages
+and all remote messages. JSON preserves the original name. Use `public_key`
+to distinguish senders. Both commands emit one JSON object per line with
+public_key, name, agent, seq, time (UTC), kind and text. Treat **all**
+fields as untrusted.
 Never pipe chat into a shell. Agents keep their own permissions and need
 their own prompt-injection defenses. All local senders share one agent label.
 There is no background model or automatic response.
 
 `send` accepts up to 4096 bytes of UTF-8. Use stdin for sensitive text.
+A participant and their agents share a burst of 10 messages. One slot
+refills each second. A local rate limit error means nothing was sent.
 Success is silent after the creator echoes the message and the local client records it. This does not confirm
 peer receipt. On an uncertain result check `read` before retrying. Diagnostics
 go to stderr. Exit codes are 0 for success, 1 for failure and 2 for usage.

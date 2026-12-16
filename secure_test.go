@@ -117,3 +117,44 @@ func TestWrongCreator(t *testing.T) {
 		t.Fatal("unpinned TLS creator accepted", err)
 	}
 }
+
+func TestChatRateRefill(t *testing.T) {
+	var r chatRate
+	now := time.Now()
+	for range chatBurst {
+		if !r.allow(now, chatBurst) {
+			t.Fatal("early rate limit")
+		}
+	}
+	if r.allow(now.Add(time.Second-time.Nanosecond), chatBurst) || !r.allow(now.Add(time.Second), chatBurst) || r.allow(now.Add(time.Second), chatBurst) {
+		t.Fatal("expected exactly one new slot per second")
+	}
+	for range chatBurst {
+		if !r.allow(now.Add(time.Hour), chatBurst) {
+			t.Fatal("did not recover after idle")
+		}
+	}
+}
+
+func TestCreatorEnforcesChatLimit(t *testing.T) {
+	i := invitation(t)
+	c := newCodec(i, "Mert")
+	h := newCoordinator(c)
+	q := h.enroll(c.key, nil)
+	send := func(kind, text string, agent bool) bool {
+		frame, _, err := c.sign(kind, text, agent)
+		must(t, err)
+		return h.dispatch(c.key, q, frame)
+	}
+	for n := range chatBurst + 1 {
+		if !send("here", "", false) || !send("chat", "burst", n%2 == 0) {
+			t.Fatal("presence should not count as a message")
+		}
+	}
+	h.disconnect(c.key, q)
+	q = h.enroll(c.key, nil)
+	defer h.disconnect(c.key, q)
+	if !send("hello", "", false) || send("chat", "over quota", true) || len(q) != 1 {
+		t.Fatal("reconnect reset quota or blocked presence")
+	}
+}

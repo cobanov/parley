@@ -26,6 +26,7 @@ type session struct {
 	send chan request
 	done chan struct{}
 	high map[string]uint64
+	rate chatRate
 
 	mu      sync.Mutex
 	status  string
@@ -36,6 +37,7 @@ type session struct {
 }
 
 var offline = errors.New("room offline")
+var rateLimited = errors.New("message rate limit reached — wait a second before sending")
 var uncertain = errors.New("delivery unknown — check parley read before retrying")
 var expired = errors.New("room unavailable, full or expired")
 var storageError = errors.New("history write failed — disconnected")
@@ -256,6 +258,10 @@ func (s *session) writeEvent(conn *link, kind, text string, agent bool) (uint64,
 func (s *session) sendChat(conn *link, req request, pending map[uint64]chan error) error {
 	if len(pending) >= 64 {
 		req.result <- errors.New("too many outstanding sends")
+		return nil
+	}
+	if !s.rate.allow(time.Now(), chatBurst) {
+		req.result <- rateLimited
 		return nil
 	}
 	seq, err := s.writeEvent(conn, "chat", req.text, req.agent)

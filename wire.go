@@ -154,13 +154,6 @@ type event struct {
 	Text  string    `json:"text,omitempty"`
 }
 
-func (e event) label() string {
-	if e.Agent {
-		return e.Name + "'s agent"
-	}
-	return e.Name
-}
-
 func (e event) valid() bool {
 	if !validKey(e.Key) || !validName(e.Name) || e.Seq == 0 || e.Time.IsZero() {
 		return false

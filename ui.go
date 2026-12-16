@@ -23,6 +23,8 @@ type model struct {
 	reveal               time.Time
 	shown                invite
 	colors               map[string]int
+	tags                 nameTags
+	indexed              int
 }
 
 func (m *model) listen() tea.Cmd {
@@ -43,6 +45,7 @@ func (m *model) show() tea.Cmd {
 		m.reveal = time.Time{}
 		return nil
 	}
+	m.note = ""
 	m.shown = m.s.hub.invitation(false)
 	m.reveal = time.Now().Add(30 * time.Second)
 	deadline := m.reveal
@@ -50,11 +53,7 @@ func (m *model) show() tea.Cmd {
 }
 
 func (m *model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.listen(), tea.RequestBackgroundColor}
-	if !m.reveal.IsZero() {
-		cmds = append(cmds, m.show())
-	}
-	return tea.Batch(cmds...)
+	return tea.Batch(m.listen(), tea.RequestBackgroundColor)
 }
 
 func (m *model) add(t string) {
@@ -83,7 +82,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case refreshed:
 		if !m.reveal.IsZero() && !m.s.hub.current(m.shown.secret) {
 			m.reveal = time.Time{}
-			m.note = "Invitation used or expired · Tab for a new one"
+			m.note = "Invitation used or expired · Ctrl+Y copies a new one"
 		}
 		select {
 		case <-m.s.done:
@@ -125,7 +124,8 @@ func (m *model) handleKey(key tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+n":
 		if m.s.hub != nil {
 			m.s.hub.invitation(true)
-			return m.show()
+			m.reveal = time.Time{}
+			m.note = "New invitation · Ctrl+Y copy · Tab reveal"
 		}
 	case "tab", "ctrl+i":
 		if m.reveal.IsZero() {
@@ -182,11 +182,12 @@ func dropLastGrapheme(text string) string {
 }
 
 func (m *model) copyInvitation() tea.Cmd {
-	if m.reveal.IsZero() {
+	if m.s.hub == nil {
+		m.note = "Only the creator can issue invitations"
 		return nil
 	}
 	m.reveal = time.Time{}
-	link := m.shown.link()
+	link := m.s.hub.invitation(false).link()
 	if runtime.GOOS != "darwin" {
 		m.note = "Copy requested · requires OSC 52 · clear your clipboard"
 		return tea.SetClipboard(link)

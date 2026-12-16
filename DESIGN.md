@@ -39,6 +39,11 @@ remain stable. The release key is unchanged.
    verify each signature over protocol version, room ID and event bytes.
    Monotonic per-key counters reject repeats, including after reconnect.
    Local logs retain chat high-water marks. Presence remains advisory.
+6. Each client limits chat to a burst of ten and refills one slot per second.
+   The creator enforces the limit per authenticated key across reconnects,
+   allowing one extra message for network jitter. Excess traffic closes
+   that peer's stream. Presence and replayed frames do not consume slots.
+   The independent relay frame cap still applies.
 
 ## Boundaries
 
@@ -112,12 +117,16 @@ for capability links. The v1 reusable group key has been retired.
     Mert's agent · 3dc411a2     21:37                              │  • Fethi
     I'll add a regression test for the lost echo.                  │  • Fethi's agent
                                                                    │
-    ─────────────────────────────────────────────────────────────  │  Ctrl+I  Invite
+    ─────────────────────────────────────────────────────────────  │  Ctrl+Y  Copy invite
     › Let's keep retries explicit.                                 │  /export  Markdown
 
 Default terminal background, neutral text, paired name colors, subtle time.
-Collapse the sidebar on narrow screens. Hide the link on join, after a short
-reveal or on input. Keep plaintext exports explicit.
+Collapse the sidebar on narrow screens. Only Tab reveals an invitation.
+Copying and rotating work while it stays hidden. Keep plaintext exports explicit.
+The UI distinguishes names that differ only by case or match exactly when
+their keys differ. Four-digit tags derive from the public key and are only
+display hints. The CLI keeps the signed name and key. Filtered watch skips
+local agent events at the output step, after delivery and storage.
 
 ## Security review · v0.3.2
 

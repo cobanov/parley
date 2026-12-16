@@ -102,7 +102,7 @@ func (ep endpoint) handler(s *session) http.Handler {
 		switch r.URL.Path {
 		case "/send":
 			s.serveSend(w, r)
-		case "/read", "/watch":
+		case "/read", "/watch", "/watch/no-echo":
 			s.serveTranscript(w, r)
 		default:
 			http.NotFound(w, r)
@@ -118,7 +118,11 @@ func (s *session) serveSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.submit(r.Context(), string(data), true); err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
+		status := http.StatusConflict
+		if err == rateLimited {
+			status = http.StatusTooManyRequests
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -127,9 +131,13 @@ func (s *session) serveSend(w http.ResponseWriter, r *http.Request) {
 func (s *session) serveTranscript(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	rc := http.NewResponseController(w)
+	noEcho := r.URL.Path == "/watch/no-echo"
 	enc := json.NewEncoder(w)
 	write := func(events []event) error {
 		for _, e := range events {
+			if noEcho && e.Agent && e.Key == s.c.key {
+				continue
+			}
 			if err := enc.Encode(e); err != nil {
 				return err
 			}
@@ -137,7 +145,7 @@ func (s *session) serveTranscript(w http.ResponseWriter, r *http.Request) {
 		return nil
 	}
 
-	watch := r.URL.Path == "/watch"
+	watch := r.URL.Path == "/watch" || noEcho
 	events, changed := s.transcript()
 	pos := 0
 	if watch {
@@ -179,7 +187,7 @@ func command(ctx context.Context, dir, action, text string, out io.Writer) error
 	}
 	req.Header.Set("Authorization", "Bearer "+ep.Token)
 	c := client(ep.Pin)
-	if action != "watch" {
+	if action != "watch" && action != "watch/no-echo" {
 		c.Timeout = 15 * time.Second
 	}
 	res, err := c.Do(req)

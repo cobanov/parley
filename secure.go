@@ -18,6 +18,7 @@ import (
 const (
 	ticketLife   = 5 * time.Minute
 	maxKnownKeys = 4096
+	chatBurst    = 10
 )
 
 var denied = errors.New("invitation expired, already used or invalid")
@@ -133,6 +134,26 @@ func (s *session) dial(ctx context.Context, first bool) (*link, error) {
 	return l, nil
 }
 
+// Each accepted chat reserves one second. Idle time restores up to burst
+// slots, without a timer. Use local monotonic time, never the sender's clock.
+type chatRate struct{ next time.Time }
+
+func (r *chatRate) allow(now time.Time, burst int) bool {
+	if r.next.Sub(now) > time.Duration(burst-1)*time.Second {
+		return false
+	}
+	if r.next.Before(now) {
+		r.next = now
+	}
+	r.next = r.next.Add(time.Second)
+	return true
+}
+
+type member struct {
+	high uint64
+	rate chatRate
+}
+
 // The coordinator runs only inside the creator's TUI. All relay traffic is
 // inner TLS 1.3. Ed25519 signatures remain intact across the fan-out.
 type coordinator struct {
@@ -141,9 +162,8 @@ type coordinator struct {
 	ticket string
 	until  time.Time
 	owner  string
-	known  map[string]bool
+	known  map[string]*member
 	online map[string]chan []byte
-	high   map[string]uint64
 }
 
 func newCoordinator(c *codec) *coordinator {
@@ -152,9 +172,8 @@ func newCoordinator(c *codec) *coordinator {
 		ticket: c.inv.secret,
 		until:  time.Now().Add(ticketLife),
 		owner:  b64.EncodeToString(random(32)),
-		known:  map[string]bool{c.key: true},
+		known:  map[string]*member{c.key: {}},
 		online: make(map[string]chan []byte),
-		high:   make(map[string]uint64),
 	}
 }
 
@@ -194,7 +213,7 @@ func (h *coordinator) enroll(key string, ticket []byte) chan []byte {
 	if _, exists := h.online[key]; exists {
 		return nil
 	}
-	if !h.known[key] {
+	if h.known[key] == nil {
 		if len(h.known) >= maxKnownKeys || len(h.online) >= maxParticipants {
 			return nil
 		}
@@ -202,7 +221,7 @@ func (h *coordinator) enroll(key string, ticket []byte) chan []byte {
 			return nil
 		}
 		h.ticket = ""
-		h.known[key] = true
+		h.known[key] = &member{}
 	}
 	q := make(chan []byte, 64)
 	h.online[key] = q
@@ -219,10 +238,16 @@ func (h *coordinator) dispatch(key string, q chan []byte, b []byte) bool {
 	if h.online[key] != q || h.ticket != "" && strings.Contains(e.Text, h.ticket) {
 		return false
 	}
-	if e.Seq <= h.high[key] {
+	sender := h.known[key]
+	if e.Seq <= sender.high {
 		return true
 	}
-	h.high[key] = e.Seq
+	sender.high = e.Seq
+	// Enforce the limit across reconnects and allow one extra frame for
+	// network jitter. Control traffic never spends a chat slot.
+	if e.Kind == "chat" && !sender.rate.allow(time.Now(), chatBurst+1) {
+		return false
+	}
 	for who, out := range h.online {
 		select {
 		case out <- b:

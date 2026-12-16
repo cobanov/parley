@@ -196,3 +196,57 @@ func TestNoRedirect(t *testing.T) {
 		t.Fatal("redirect unexpectedly handled")
 	}
 }
+
+func TestWatchNoEcho(t *testing.T) {
+	i, _ := server(t)
+	dir := t.TempDir()
+	a, _ := participantAt(t, dir, i, "Mert", true)
+	b, _ := participantAt(t, t.TempDir(), a.hub.invitation(false), "Mert", false)
+	ctx, stop := context.WithTimeout(t.Context(), 8*time.Second)
+	defer stop()
+	ep, err := readEndpoint(filepath.Join(dir, "active.json"))
+	must(t, err)
+	req, err := http.NewRequestWithContext(ctx, "POST", "https://"+ep.Address+"/watch/no-echo", nil)
+	must(t, err)
+	req.Header.Set("Authorization", "Bearer "+ep.Token)
+	res, err := client(ep.Pin).Do(req)
+	must(t, err)
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatal("filtered watch was rejected")
+	}
+	must(t, command(ctx, dir, "send", "local agent", io.Discard))
+	must(t, a.submit(ctx, "local human", false))
+	must(t, b.submit(ctx, "other agent", true))
+	must(t, b.submit(ctx, "other human", false))
+	dec := json.NewDecoder(res.Body)
+	for _, want := range []string{"local human", "other agent", "other human"} {
+		var e event
+		must(t, dec.Decode(&e))
+		if e.Text != want {
+			t.Fatalf("watch --no-echo: got %q, want %q", e.Text, want)
+		}
+	}
+	if events := snapshot(a); len(events) != 4 || events[0].Text != "local agent" {
+		t.Fatal("watch filter changed the transcript")
+	}
+}
+
+func TestLocalChatLimit(t *testing.T) {
+	i, _ := server(t)
+	dir := t.TempDir()
+	a, _ := participantAt(t, dir, i, "Mert", true)
+	b, _ := participantAt(t, t.TempDir(), a.hub.invitation(false), "Fethi", false)
+	ctx := t.Context()
+	for n := range chatBurst {
+		must(t, a.submit(ctx, "burst", n%2 == 0))
+	}
+	if err := command(ctx, dir, "send", "blocked", io.Discard); err == nil || err.Error() != rateLimited.Error() {
+		t.Fatal("expected a clear rate limit error", err)
+	}
+	must(t, b.submit(ctx, "unaffected", true))
+	eventually(t, func() bool { return len(snapshot(a)) == chatBurst+1 })
+	if events := snapshot(a); events[chatBurst].Text != "unaffected" {
+		t.Fatal("rate-limited message entered the room")
+	}
+}

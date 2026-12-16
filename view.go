@@ -60,14 +60,14 @@ func sameGroup(prev, next event) bool {
 		next.Time.Sub(prev.Time) <= 5*time.Minute
 }
 
+// Truncate the editable part first, keeping the tag and agent label intact.
+func taggedName(name, suffix string, width int) string {
+	return ansi.Truncate(name, max(1, width-lip.Width(suffix)), "…") + suffix
+}
+
 func (m *model) senderLine(e event, width int) string {
-	name := e.label()
-	if lip.Width(name)+20 > width {
-		name = ansi.Truncate(e.Name, max(1, width-20), "…")
-		if e.Agent {
-			name += " · agent"
-		}
-	}
+	suffix := m.tags.suffix(e.Name, e.Key, e.Agent)
+	name := taggedName(e.Name, suffix, max(17, width-19))
 	stamp := "  " + short(e.Key) + "  " + e.Time.Local().Format("15:04")
 	return "  " + m.label(e.Key, e.Agent, name) + m.sub(stamp)
 }
@@ -133,13 +133,14 @@ func (m *model) sidebar(people []participant, connectionLine string, width int) 
 		m.sub("  ONLINE"),
 	}
 	for _, p := range people {
-		name := p.name
+		suffix := m.tags.suffix(p.name, p.key, false)
 		if p.key == m.s.c.key {
-			name += " (you)"
+			suffix += " (you)"
 		}
+		name := taggedName(p.name, suffix, width-5)
 		right = append(right, "  "+m.label(p.key, false, "• "+name))
 		if p.agent {
-			agent := ansi.Truncate(p.name, max(1, width-14), "…") + "'s agent"
+			agent := taggedName(p.name, m.tags.suffix(p.name, p.key, true), width-5)
 			right = append(right, "  "+m.label(p.key, true, "• "+agent))
 		}
 	}
@@ -152,7 +153,7 @@ func (m *model) sidebar(people []participant, connectionLine string, width int) 
 	}
 	shortcut := ""
 	if m.s.hub != nil {
-		shortcut = "  Tab      Invite"
+		shortcut = "  Ctrl+Y   Copy invite"
 	}
 	return append(right, m.sub(shortcut), m.sub("  /export  Plaintext"), m.sub("  Ctrl+C   Leave"))
 }
@@ -189,7 +190,7 @@ func (m *model) heading(status, connectionLine string, side int) []string {
 	} else {
 		hint := ""
 		if m.s.hub != nil {
-			hint = " · Tab invite"
+			hint = " · Ctrl+Y copy · Tab reveal"
 		}
 		head = lip.NewStyle().Bold(true).Render("  parley  " + id)
 		head += m.sub("   " + connectionLine + " · E2EE" + hint)
@@ -217,6 +218,17 @@ func (m *model) View() tea.View {
 	}
 
 	events, people, status, latency := m.s.viewState()
+	// Remember collisions through disconnects. Index each chat only once.
+	if m.tags == nil {
+		m.tags = make(nameTags)
+	}
+	for _, e := range events[m.indexed:] {
+		m.tags.add(e.Name, e.Key)
+	}
+	m.indexed = len(events)
+	for _, p := range people {
+		m.tags.add(p.name, p.key)
+	}
 	connectionLine := status
 	if latency > 0 {
 		connectionLine += fmt.Sprintf(" · %d ms", max(1, latency.Milliseconds()))
@@ -240,6 +252,13 @@ func (m *model) View() tea.View {
 	lines := m.stream(events, main, height)
 	if len(events) == 0 {
 		lines = []string{m.sub("  No messages yet. Type below to begin.")}
+		if m.s.hub != nil && m.reveal.IsZero() && status == "Connected" {
+			lines = []string{"  Invitation ready · one use · 5 min", m.sub("  Ctrl+Y copy   Tab reveal   Ctrl+N replace")}
+			if main < 46 {
+				lines = []string{"  Ctrl+Y copy invite", "  Tab reveal link", "  Ctrl+N replace"}
+			}
+			lines = lines[:min(len(lines), height)]
+		}
 	}
 	rows = append(rows, lines...)
 	for len(rows) < h-2 {

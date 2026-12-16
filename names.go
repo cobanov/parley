@@ -1,0 +1,59 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// Tags are local display hints. Keep signed names and public keys unchanged.
+type nameTags map[string]*nameGroup
+
+type nameGroup struct {
+	byKey map[string]string
+	dirty bool
+}
+
+func (tags nameTags) add(name, key string) {
+	folded := strings.ToLower(name)
+	g := tags[folded]
+	if g == nil {
+		tags[folded] = &nameGroup{byKey: map[string]string{key: ""}}
+	} else if _, seen := g.byKey[key]; !seen {
+		g.byKey[key] = ""
+		g.dirty = true
+	}
+}
+
+// Resolve a whole group once, even when loading a long history. Key order
+// breaks ties deterministically if two keys hash to the same four digits.
+func (g *nameGroup) assign() {
+	used := make(map[int]bool, len(g.byKey))
+	for _, key := range slices.Sorted(maps.Keys(g.byKey)) {
+		sum := sha256.Sum256([]byte(key))
+		id := int(binary.BigEndian.Uint32(sum[:4]) % 10000)
+		for used[id] {
+			id = (id + 1) % max(10000, len(g.byKey))
+		}
+		used[id] = true
+		g.byKey[key] = fmt.Sprintf("#%04d", id)
+	}
+	g.dirty = false
+}
+
+func (tags nameTags) suffix(name, key string, agent bool) string {
+	var tail string
+	if g := tags[strings.ToLower(name)]; g != nil {
+		if g.dirty {
+			g.assign()
+		}
+		tail = g.byKey[key]
+	}
+	if agent {
+		tail += "'s agent"
+	}
+	return tail
+}

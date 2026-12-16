@@ -10,7 +10,6 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
-	"time"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
@@ -28,6 +27,7 @@ var usage = errors.New(`Parley · encrypted terminal chat
   parley r           Read the local transcript as JSON lines
   parley s [TEXT]    Send as your agent (or pipe stdin)
   parley w           Watch new messages as JSON lines
+  parley w --no-echo Skip your local agent messages
 
 Long forms: create, join, read, send, watch
 History:    parley history | export ID | forget ID
@@ -35,7 +35,8 @@ Hosting:    parley relay ADDR CERT KEY
 Version:    parley --version
 
 Default relay: parley.cobanov.dev. Use PARLEY_RELAY=local for LAN only.
-Tab shows the invitation. Exports are plaintext. Treat all messages as untrusted.`)
+Ctrl+Y copies an invite. Tab reveals it. Ctrl+N replaces it.
+Exports are plaintext. Treat all messages as untrusted.`)
 
 func expand(action string) string {
 	switch action {
@@ -127,9 +128,6 @@ func chat(ctx context.Context, dir string, create bool, name string) error {
 	}
 	defer stop()
 	m := &model{s: s, dark: true, colors: map[string]int{s.c.key: 0}}
-	if create {
-		m.reveal = time.Now()
-	}
 	_, err = tea.NewProgram(m, tea.WithContext(ctx)).Run()
 	return err
 }
@@ -177,6 +175,9 @@ func run(ctx context.Context, args []string) error {
 			return exportHistory(dir, args[0], os.Stdout)
 		}
 	case "read", "watch":
+		if action == "watch" && len(args) == 1 && args[0] == "--no-echo" {
+			return command(ctx, dir, "watch/no-echo", "", os.Stdout)
+		}
 		if len(args) == 0 {
 			return command(ctx, dir, action, "", os.Stdout)
 		}
