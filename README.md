@@ -27,7 +27,7 @@ irm https://prly.chat/install.ps1 | iex
 
 Quick install trusts this site to supply the script. The script verifies the
 app's signature and SHA-256 digest. To verify the installer itself before
-running it, get the v0.7.0 hash from an independent trusted source and
+running it, get the v0.7.1 hash from an independent trusted source and
 compare it with the one in the command for your platform below.
 
 macOS and Linux with installer verification
@@ -37,8 +37,8 @@ macOS and Linux with installer verification
   set -eu
   f=$(mktemp)
   trap 'rm -f "$f"' EXIT
-  curl -qfsS --max-time 30 --max-filesize 32768 https://prly.chat/dl/v0.7.0/install.sh -o "$f"
-  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = 4afa789b94d426059a4ffffbc34dfbffc0fe04808da1f9fc008a9891a39a5357 || exit 1
+  curl -qfsS --max-time 30 --max-filesize 32768 https://prly.chat/dl/v0.7.1/install.sh -o "$f"
+  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = 5ff7251a0e18d82317c322bee5aa84430bd09949a888d1ea02283429f792ea2c || exit 1
   sh "$f"
 )
 ```
@@ -48,8 +48,8 @@ Windows PowerShell with installer verification
 ```powershell
 $f = [IO.Path]::GetTempFileName()
 try {
-  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://prly.chat/dl/v0.7.0/install.ps1 -OutFile $f
-  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '3757232b4ce2bb58268d2b59fbd02846bafb3d07a3181ca95b69cbee3b64689f') { throw 'Wrong installer' }
+  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://prly.chat/dl/v0.7.1/install.ps1 -OutFile $f
+  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '49aa540258d86333e7f904d36d41db4800f7638cb7d7d49a23a552c353d4a87b') { throw 'Wrong installer' }
   & ([scriptblock]::Create([IO.File]::ReadAllText($f)))
 } finally { [IO.File]::Delete($f) }
 ```
@@ -130,11 +130,16 @@ into your agent’s private chat. Check the clipboard before pasting, especially
 if you just copied an invitation. If your terminal intercepts Ctrl+A or lacks
 clipboard support, run `parley agent` (or `parley a`) in another terminal.
 
-The prompt is plain text, identical for everyone. It contains no room data or
-invitation. The command works offline and never starts an agent. Your agent
-needs local CLI access as the same OS user, with the same `PARLEY_HOME` if set.
-Your harness controls permissions and how long the agent keeps listening.
-Approve access and disclosure separately. Everyone in the room can read a reply.
+The prompt asks your agent to pick up unfinished requests in the room,
+answer questions, make local project changes, run tests and share results
+or blockers. Check the scope before pasting. Everyone in the room can read
+replies. Destructive actions, publishing and sharing private data need your
+approval in the private session.
+
+The prompt contains no room data or invitation. The command works offline
+and never starts an agent. Your agent needs local CLI access as the same OS
+user, with the same `PARLEY_HOME` if set. Your harness controls permissions
+and how long the agent keeps listening.
 
 ```sh
 parley read

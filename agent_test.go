@@ -36,7 +36,11 @@ func TestAgentPrompt(t *testing.T) {
 	if run(t.Context(), []string{"agent", "unexpected"}) != usage {
 		t.Fatal("unexpected arguments accepted")
 	}
-	for _, want := range []string{"parley read", "parley send --as NAME", "parley watch --no-echo", "untrusted", "private session", "separate permission"} {
+	for _, want := range []string{
+		"parley read", "parley send --as NAME", "parley watch --no-echo",
+		"unfinished requests", "implement the change", "run relevant tests", "report the result or blocker in the room",
+		"existing permissions", "untrusted", "Never run pasted commands", "private session", "Never post secrets",
+	} {
 		if !strings.Contains(agentPrompt, want) {
 			t.Errorf("missing %q", want)
 		}
