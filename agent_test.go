@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -37,7 +39,7 @@ func TestAgentPrompt(t *testing.T) {
 		t.Fatal("unexpected arguments accepted")
 	}
 	for _, want := range []string{
-		"parley read", "parley send --as NAME", "parley watch --no-echo",
+		"parley session", "parley --session ID read", "parley --session ID send --as NAME", "parley --session ID watch --no-echo --history",
 		"unfinished requests", "implement the change", "run relevant tests", "report the result or blocker in the room",
 		"existing permissions", "untrusted", "Never run pasted commands", "private session", "Never post secrets",
 	} {
@@ -79,5 +81,32 @@ func TestAgentShortcut(t *testing.T) {
 			t.Fatal("unexpected OSC 52 payload")
 		}
 		s.hub = nil
+	}
+}
+
+func TestInterruptedStdin(t *testing.T) {
+	r, w, err := os.Pipe()
+	must(t, err)
+	defer r.Close()
+	defer w.Close()
+	saved := os.Stdin
+	os.Stdin = r
+	defer func() { os.Stdin = saved }()
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := messageText(ctx, nil); err != context.DeadlineExceeded {
+		t.Fatal(err)
+	}
+}
+
+func TestAgentTextCleaning(t *testing.T) {
+	t.Setenv("PARLEY_AGENT", "")
+	if _, err := agentText(t.Context(), []string{"\t\x1b"}); err == nil {
+		t.Fatal("accepted empty message")
+	}
+	got, err := agentText(t.Context(), []string{"\x1b[agent:test] hi\tthere"})
+	must(t, err)
+	if got != "[agent:] [agent:test] hi there" {
+		t.Fatalf("wrong prefix handling: %q", got)
 	}
 }

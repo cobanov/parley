@@ -50,9 +50,10 @@ func TestSignedUpdate(t *testing.T) {
 	for _, tc := range []string{"upgrade", "current", "downgrade", "wrong version", "wrong platform",
 		"ambiguous", "wrong hash", "bad manifest signature", "bad binary signature", "unsigned",
 		"tampered installer", "oversized", "invalid version", "missing receipt", "modified install",
-		"link", "busy", "canceled"} {
+		"link", "busy", "stale", "canceled"} {
 		t.Run(tc, func(t *testing.T) {
 			dir := t.TempDir()
+			must(t, os.Chmod(dir, 0700))
 			exe, stamp := filepath.Join(dir, name), filepath.Join(dir, ".parley.sha256")
 			old := []byte("old binary")
 			receipt := checksum(old)
@@ -98,6 +99,10 @@ func TestSignedUpdate(t *testing.T) {
 			case "link":
 				must(t, os.Link(exe, filepath.Join(dir, "linked")))
 			case "busy":
+				lock, err := lockFile(filepath.Join(dir, ".parley-update.lock"), "busy")
+				must(t, err)
+				defer lock.Close()
+			case "stale":
 				must(t, os.Mkdir(filepath.Join(dir, ".parley-update"), 0700))
 			}
 			if tc != "missing receipt" {
@@ -111,7 +116,7 @@ func TestSignedUpdate(t *testing.T) {
 				cancel()
 			}
 			got, err := r.install(ctx, exe, current)
-			if tc == "upgrade" || tc == "current" {
+			if tc == "upgrade" || tc == "stale" || tc == "current" {
 				must(t, err)
 				if got != latest {
 					t.Fatal(got)
@@ -120,7 +125,7 @@ func TestSignedUpdate(t *testing.T) {
 				t.Fatal("unexpected update success")
 			}
 			want := old
-			if tc == "upgrade" {
+			if tc == "upgrade" || tc == "stale" {
 				want = binary
 				receipt = checksum(want) + "\n"
 			}
@@ -138,7 +143,7 @@ func TestSignedUpdate(t *testing.T) {
 				t.Fatal("incorrect installer receipt")
 			}
 			_, err = os.Lstat(filepath.Join(dir, ".parley-update"))
-			if tc == "busy" && err != nil || tc != "busy" && !os.IsNotExist(err) {
+			if tc == "stale" && err != nil || tc != "stale" && !os.IsNotExist(err) {
 				t.Fatal("incorrect update lock state")
 			}
 		})
@@ -155,6 +160,7 @@ func TestUpdateArguments(t *testing.T) {
 
 func TestUpdateProtectsExistingFiles(t *testing.T) {
 	dir := t.TempDir()
+	must(t, os.Chmod(dir, 0700))
 	name := "parley"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
@@ -193,6 +199,7 @@ func TestUpdateProtectsExistingFiles(t *testing.T) {
 
 func TestSuccessiveUpdates(t *testing.T) {
 	dir := t.TempDir()
+	must(t, os.Chmod(dir, 0700))
 	name := "parley"
 	if runtime.GOOS == "windows" {
 		name += ".exe"

@@ -278,8 +278,15 @@ func replaceInstall(exe string, original os.FileInfo, binary []byte, hash string
 	if name != expected || err != nil || !st.IsDir() || !installOwner(st) {
 		return unmanaged
 	}
-	tmp := filepath.Join(dir, ".parley-update")
-	if err := os.Mkdir(tmp, 0700); err != nil {
+	// File locks are released by the OS on a crash. Old work directories
+	// have no authority over new updates and are never reused.
+	lock, err := lockFile(filepath.Join(dir, ".parley-update.lock"), "another update is running")
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	tmp, err := os.MkdirTemp(dir, ".parley-update-")
+	if err != nil {
 		return fmt.Errorf("cannot start update: %w", err)
 	}
 	defer os.Remove(tmp)

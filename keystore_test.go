@@ -37,7 +37,7 @@ func TestVaultMigration(t *testing.T) {
 	if _, err = os.Stat(base + ".key"); !os.IsNotExist(err) {
 		t.Fatal("legacy key remains")
 	}
-	must(t, deleteKey(base))
+	must(t, deleteKey(base, false))
 	if _, err = historyKey(base, false); err == nil {
 		t.Fatal("deleted key recovered")
 	}

@@ -166,7 +166,10 @@ func stateDir() (string, error) {
 }
 
 func acquire(dir string) (*flock.Flock, error) {
-	path := filepath.Join(dir, "active.lock")
+	return lockFile(filepath.Join(dir, "active.lock"), "close the active room first or use another PARLEY_HOME")
+}
+
+func lockFile(path, busy string) (*flock.Flock, error) {
 	before, err := privateStat(path)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
@@ -177,7 +180,7 @@ func acquire(dir string) (*flock.Flock, error) {
 		return nil, err
 	}
 	if !ok {
-		return nil, errors.New("close the active room first or use another PARLEY_HOME")
+		return nil, errors.New(busy)
 	}
 	after, err := f.Stat()
 	if err != nil || !after.Mode().IsRegular() || !privateOwner(after) || before != nil && !os.SameFile(before, after) {

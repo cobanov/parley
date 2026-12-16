@@ -10,7 +10,7 @@ parley_install() (
     elif command -v shasum >/dev/null; then shasum -a 256 < "$1" | awk '{print $1}'
     else fail "sha256sum or shasum is required"; fi
   }
-  version=v0.8.0
+  version=v0.9.0
   url="https://prly.chat/dl/$version"
   case "$(uname -s)" in
     Darwin) os=darwin ;;

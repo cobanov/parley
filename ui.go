@@ -19,6 +19,8 @@ type model struct {
 	s                      *session
 	w, h, scroll, anchor   int
 	dark, sending, copying bool
+	pasteRejected          bool
+	page                   scrollPage
 	input, note            string
 	reveal                 time.Time
 	shown                  invite
@@ -67,9 +69,12 @@ func (m *model) add(t string) {
 		text = m.s.hub.redact(text)
 	}
 	if len(text) > maxText {
-		m.note = "Message exceeds 4096 bytes"
+		m.pasteRejected = true
+		m.scroll = 0
+		m.note = "Over 4096 bytes · Edit or Ctrl+U to clear"
 		return
 	}
+	m.pasteRejected = false
 	m.input = text
 }
 
@@ -168,10 +173,14 @@ func (m *model) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		m.scroll = 0
 	case "ctrl+u":
 		if !m.sending {
+			m.pasteRejected = false
+			m.note = ""
 			m.input = ""
 		}
 	case "backspace":
 		if !m.sending {
+			m.pasteRejected = false
+			m.note = ""
 			m.input = dropLastGrapheme(m.input)
 		}
 	case "enter":
@@ -239,6 +248,11 @@ func (m *model) submitInput() tea.Cmd {
 		return nil
 	}
 	m.reveal = time.Time{}
+	if m.pasteRejected {
+		m.scroll = 0
+		m.note = "Edit or Ctrl+U to clear the draft first"
+		return nil
+	}
 	text := strings.TrimSpace(m.input)
 	switch text {
 	case "":

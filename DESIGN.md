@@ -1,4 +1,4 @@
-# Parley · v0.8.0 · protocol v2
+# Parley · v0.9.0 · protocol v2
 
 The room creator is an endpoint and must stay online. The relay pairs
 opaque byte streams. There is no durable server transcript, offline queue,
@@ -43,7 +43,9 @@ remain stable. The release key is unchanged.
    The creator enforces the limit per authenticated key across reconnects,
    allowing one extra message for network jitter. Excess traffic closes
    that peer's stream. Presence and replayed frames do not consume slots.
-   The independent relay frame cap still applies.
+   The relay keeps the same frame cap in both directions. It waits for
+   the next window on the creator’s combined output stream. A full recipient
+   queue causes a disconnect and an ordered departure notice.
 
 The coordinator also sends two short notices directly over the pinned
 inner TLS connection. `left <key>` removes a disconnected guest from
@@ -113,8 +115,9 @@ digest. A newer binary must match the signed entry for the running OS and
 architecture and pass its own signature check. An older release is rejected.
 A compromised host can still withhold updates or replay the current release.
 
-The updater checks the local installer receipt and stages files on the same
-volume. Unix replaces the executable by rename. Windows renames the running
+The updater holds an OS file lock, checks the local installer receipt
+and stages each run in a fresh directory on the same volume. A crash
+releases the lock. Leftover directories are never trusted or reused. Unix replaces the executable by rename. Windows renames the running
 image first and retains one previous copy with its receipt. A crash between
 renames may require a fresh install. No profile or room data is involved.
 
@@ -163,6 +166,14 @@ derive `agent_name` only for agent messages after verification and keep
 the signed owner's name and key. New senders escape literal agent prefixes
 with `[agent:] `. Older agent messages with a matching prefix can also display
 as named messages. Labels grant no access or authority.
+
+The optional `--session ID` guard compares a saved public digest from
+`parley session` with the local API certificate pin. The command uses
+that exact endpoint, even if the profile changes during input. It does
+not expose the bearer token. An unguarded command can still target a
+different session on its next invocation. The combined history watch
+captures the transcript and wakeup channel under the same lock, then
+filters new local agent echoes only after sending the snapshot.
 
 `parley agent` and Ctrl+A use one constant prompt. The CLI returns it before
 opening the profile. The shortcut copies only that text and hides any visible

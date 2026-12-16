@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -89,7 +90,19 @@ func (m *model) senderLine(e event, width int) string {
 	return "  " + m.label(e.Key, e.Agent, name) + m.sub(stamp)
 }
 
+// Cache only the visible rows of a frozen scrollback page. Appending
+// messages cannot change those rows unless a new name collision adds tags.
+type scrollPage struct {
+	anchor, offset, width, height int
+	dark                          bool
+	rows                          []string
+}
+
 func (m *model) stream(events []event, w, h int) []string {
+	p := m.page
+	if m.scroll > 0 && p.offset == m.scroll && p.anchor == len(events) && p.width == w && p.height == h && p.dark == m.dark {
+		return p.rows
+	}
 	// Walk back from the visible tail so a long history stays inexpensive.
 	var groups [][]string
 	count := 0
@@ -114,7 +127,11 @@ func (m *model) stream(events []event, w, h int) []string {
 		all = append(all, groups[i]...)
 	}
 	end := count - m.scroll
-	return all[max(0, end-h):end]
+	visible := all[max(0, end-h):end]
+	if m.scroll > 0 {
+		m.page = scrollPage{len(events), m.scroll, w, h, m.dark, slices.Clone(visible)}
+	}
+	return visible
 }
 
 type roomView struct {
@@ -215,6 +232,9 @@ func (m *model) heading(room roomView, connectionLine string, side int) []string
 			rows = append(rows, pad+url[:n])
 			url = url[n:]
 		}
+		if len(rows) > m.h-3 {
+			return []string{m.sub("  Resize or Ctrl+Y"), m.sub("  to copy invite")}
+		}
 		return append(rows, m.sub("  One use · 5 min · Ctrl+N replaces link.  "+connectionLine+" · E2EE"), "")
 	}
 	if room.status == roomClosed {
@@ -249,6 +269,15 @@ func (m *model) heading(room roomView, connectionLine string, side int) []string
 		}
 		detail = left
 	}
+	if remaining := maxEvents - len(room.events); remaining <= 500 {
+		detail = fmt.Sprintf("  %d left · /export", remaining)
+		if m.w-side >= 50 {
+			detail = fmt.Sprintf("  Chat ends in %d messages · /export", remaining)
+			if m.s.hub != nil {
+				detail = fmt.Sprintf("  Room closes in %d messages · /export", remaining)
+			}
+		}
+	}
 	return []string{head, m.sub(detail)}
 }
 
@@ -275,11 +304,15 @@ func (m *model) View() tea.View {
 		m.tags = make(nameTags)
 	}
 	for _, e := range events[m.indexed:] {
-		m.tags.add(e.Name, e.Key)
+		if m.tags.add(e.Name, e.Key) {
+			m.page = scrollPage{}
+		}
 	}
 	m.indexed = len(events)
 	for _, p := range room.people {
-		m.tags.add(p.name, p.key)
+		if m.tags.add(p.name, p.key) {
+			m.page = scrollPage{}
+		}
 	}
 	connectionLine := room.status
 	if room.latency > 0 {

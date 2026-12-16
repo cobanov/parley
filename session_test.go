@@ -58,6 +58,14 @@ func participantAt(t *testing.T, dir string, i invite, name string, create bool)
 	return s, closeRoom
 }
 
+func command(ctx context.Context, dir, action, text string, out io.Writer) error {
+	ep, err := activeEndpoint(dir, "")
+	if err != nil {
+		return err
+	}
+	return ep.command(ctx, action, text, out)
+}
+
 func snapshot(s *session) []event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -345,5 +353,102 @@ func TestCreatorNoticesRejectGuestInjection(t *testing.T) {
 	h.disconnect(guest.key, q)
 	if len(owner) != 0 {
 		t.Fatal("stale connection removed the reconnected guest")
+	}
+}
+
+func TestBoundAgentAndWatchHistory(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	must(t, os.Chmod(dir, 0700))
+	t.Setenv("PARLEY_HOME", dir)
+	i, _ := server(t)
+	a, stop := participantAt(t, dir, i, "Ada", true)
+	ep, err := activeEndpoint(dir, "")
+	must(t, err)
+	bound := func(args ...string) error {
+		return run(ctx, append([]string{"--session", ep.Pin}, args...))
+	}
+	must(t, bound("send", "--as", "Nova", "already done"))
+	must(t, a.submit(ctx, "before watch", false))
+
+	// Block the reader during snapshot delivery. The messages arriving
+	// in the meantime must be delivered once, in order, without local echoes.
+	r, w := io.Pipe()
+	defer r.Close()
+	watchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	go func() { w.CloseWithError(ep.command(watchCtx, "watch/no-echo/history", "", w)) }()
+	eventually(t, func() bool { return a.viewState().watchers == 1 })
+	must(t, bound("send", "--as", "Nova", "skip live echo"))
+	must(t, a.submit(ctx, "during snapshot", false))
+	dec := json.NewDecoder(r)
+	for _, want := range []string{"already done", "before watch", "during snapshot"} {
+		var m message
+		must(t, dec.Decode(&m))
+		if m.Text != want {
+			t.Fatalf("got %q, want %q", m.Text, want)
+		}
+	}
+	cancel()
+	if err := dec.Decode(&message{}); err != io.EOF {
+		t.Fatalf("extra output or error: %v", err)
+	}
+	stop()
+	j, _ := server(t)
+	b, _ := participantAt(t, dir, j, "Ada", true)
+	for _, args := range [][]string{{"read"}, {"watch", "--history", "--no-echo"}, {"send", "answer meant for A"}} {
+		if err := bound(args...); err == nil || !strings.Contains(err.Error(), "session changed") {
+			t.Fatalf("stale session accepted for %s: %v", args[0], err)
+		}
+	}
+	if len(snapshot(b)) != 0 {
+		t.Fatal("wrong room received a reply")
+	}
+}
+
+func TestFullRoomBurst(t *testing.T) {
+	t.Setenv("PARLEY_HISTORY", "memory")
+	i, _ := server(t)
+	host, _ := participantAt(t, t.TempDir(), i, "Host", true)
+	peers := []*session{host}
+	for n := 1; n < maxParticipants; n++ {
+		guest, _ := participantAt(t, t.TempDir(), host.hub.invitation(false), "Guest", false)
+		peers = append(peers, guest)
+	}
+	results := make(chan error, len(peers)*chatBurst)
+	for _, p := range peers {
+		go func() {
+			for range chatBurst {
+				results <- p.submit(t.Context(), "ready", true)
+			}
+		}()
+	}
+	for range cap(results) {
+		must(t, <-results)
+	}
+	for _, p := range peers {
+		eventually(t, func() bool { return len(snapshot(p)) == cap(results) })
+		if !reflect.DeepEqual(snapshot(p), snapshot(host)) || p.viewState().status != "Connected" {
+			t.Fatal("room burst disconnected a peer or changed message order")
+		}
+	}
+}
+
+func TestQueueEvictionNotice(t *testing.T) {
+	i := invitation(t)
+	host, guest := newCodec(i, "Ada"), newCodec(i, "Bob")
+	h := newCoordinator(host)
+	owner := h.enroll(host.key, nil)
+	ticket, err := b64.DecodeString(i.secret)
+	must(t, err)
+	slow := h.enroll(guest.key, ticket)
+	for len(slow) < cap(slow) {
+		slow <- []byte("pending")
+	}
+	h.broadcast([]byte("last"))
+	fresh := h.enroll(guest.key, nil)
+	h.disconnect(guest.key, slow)
+	if fresh == nil || h.online[guest.key] != fresh || len(owner) != 2 || string(<-owner) != "last" || string(<-owner) != leftPrefix+guest.key {
+		t.Fatal("expected one ordered departure notice and the replacement connection")
 	}
 }

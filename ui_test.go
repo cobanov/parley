@@ -195,3 +195,63 @@ func TestRoomStatusAndWatchers(t *testing.T) {
 		t.Fatal("closed room offered an agent prompt")
 	}
 }
+
+func TestRejectedPasteBlocksEnter(t *testing.T) {
+	c := newCodec(invitation(t), "Ada")
+	for _, draft := range []string{"unfinished", "/exit", "/export"} {
+		m := &model{s: &session{c: c}, input: draft}
+		m.Update(tea.PasteMsg{Content: strings.Repeat("a", maxText)})
+		if m.input != draft || m.submitInput() != nil || m.sending || m.note == "" {
+			t.Fatal("submitted stale draft")
+		}
+		m.handleKey(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+		m.add("replacement")
+		if m.input != "replacement" || m.submitInput() == nil {
+			t.Fatal("editing stayed blocked")
+		}
+	}
+}
+
+func TestShortTerminalInvitation(t *testing.T) {
+	i, err := newInvite(publicRelay, "")
+	must(t, err)
+	c := newCodec(i, "Ada")
+	m := &model{s: &session{c: c, hub: newCoordinator(c), status: "Connected"}, colors: map[string]int{}, w: 40, h: 6}
+	m.show()
+	screen := ansi.Strip(m.View().Content)
+	if strings.Contains(screen, "https://") || !strings.Contains(screen, "Ctrl+Y") {
+		t.Fatal("partial invitation", screen)
+	}
+	m.w = 60
+	if !strings.Contains(strings.Join(strings.Fields(ansi.Strip(m.View().Content)), ""), i.link()) {
+		t.Fatal("link should fit")
+	}
+}
+
+func TestFrozenScrollback(t *testing.T) {
+	c := newCodec(invitation(t), "Ada")
+	s := &session{c: c, hub: newCoordinator(c), status: "Connected"}
+	for i := range 100 {
+		s.events = append(s.events, event{Key: c.key, Name: "Ada", Text: "message", Time: time.Unix(int64(i)*3600, 0)})
+	}
+	m := &model{s: s, colors: map[string]int{}, w: 80, h: 15, scroll: 80, anchor: 100}
+	m.View()
+	first := &m.page.rows[0]
+	s.events = append(s.events, event{Key: "b", Name: "Ben", Text: "later"})
+	if !strings.Contains(ansi.Strip(m.View().Content), "1 new") || first != &m.page.rows[0] {
+		t.Fatal("rebuilt frozen page")
+	}
+	s.events = append(s.events, event{Key: "new", Name: "Ada", Text: "later"})
+	if !strings.Contains(ansi.Strip(m.View().Content), "Ada#") || first == &m.page.rows[0] {
+		t.Fatal("stale tags")
+	}
+	m.w = 72
+	m.View()
+	if m.page.width != 72 {
+		t.Fatal("stale width")
+	}
+	s.events = make([]event, maxEvents-50)
+	if !strings.Contains(ansi.Strip(m.View().Content), "Room closes in 50") {
+		t.Fatal("missing history warning")
+	}
+}

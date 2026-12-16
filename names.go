@@ -51,7 +51,7 @@ type nameGroup struct {
 	dirty bool
 }
 
-func (tags nameTags) add(name, key string) {
+func (tags nameTags) add(name, key string) bool {
 	folded := strings.ToLower(name)
 	g := tags[folded]
 	if g == nil {
@@ -59,7 +59,9 @@ func (tags nameTags) add(name, key string) {
 	} else if _, seen := g.byKey[key]; !seen {
 		g.byKey[key] = ""
 		g.dirty = true
+		return true
 	}
+	return false
 }
 
 // Resolve a whole group once, even when loading a long history. Key order

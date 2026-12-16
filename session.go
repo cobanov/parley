@@ -107,16 +107,29 @@ func openRoom(ctx context.Context, dir string, i invite, name string, create boo
 			stopGuests()
 		}
 	}
+	if !create {
+		var err error
+		s.log, s.events, err = existingHistory(dir, i.id)
+		if err != nil {
+			stop()
+			return nil, err
+		}
+	}
 	conn, err := s.dial(ctx, true)
 	if err != nil {
+		if s.log != nil && s.log.file != nil {
+			s.log.file.Close()
+		}
 		closeRoom()
 		return nil, err
 	}
-	s.log, s.events, err = history(dir, i.id, true)
-	if err != nil {
-		conn.CloseNow()
-		closeRoom()
-		return nil, err
+	if s.log == nil {
+		s.log, s.events, err = history(dir, i.id, true)
+		if err != nil {
+			conn.CloseNow()
+			closeRoom()
+			return nil, err
+		}
 	}
 	for _, e := range s.events {
 		s.high[e.Key] = max(s.high[e.Key], e.Seq)
@@ -153,7 +166,13 @@ func (s *session) submit(ctx context.Context, text string, agent bool) error {
 	case <-ctx.Done():
 		return uncertain
 	case <-s.done:
-		return uncertain
+		// The last recorded message can also end the session.
+		select {
+		case err := <-req.result:
+			return err
+		default:
+			return uncertain
+		}
 	}
 }
 
@@ -168,7 +187,7 @@ func (s *session) run(ctx context.Context, conn *link) {
 			s.state("Closed")
 			return
 		}
-		if err == closedByHost || err == storageError {
+		if err == closedByHost || err == storageError || err == historyFull {
 			s.state(err.Error())
 			return
 		}
@@ -249,8 +268,13 @@ func (s *session) updatePresence(latency time.Duration) {
 // Persist a chat before exposing it to the TUI, agents or a waiting sender.
 func (s *session) record(e event) error {
 	s.high[e.Key] = e.Seq
-	if e.Kind == "chat" && (s.log.count >= maxEvents || s.log.append(e) != nil) {
-		return storageError
+	if e.Kind == "chat" {
+		if s.log.count >= maxEvents {
+			return historyFull
+		}
+		if s.log.append(e) != nil {
+			return storageError
+		}
 	}
 
 	s.mu.Lock()
@@ -393,6 +417,9 @@ func (s *session) online(parent context.Context, conn *link) error {
 				if _, err := s.writeEvent(conn, "here", "", false); err != nil {
 					return err
 				}
+			}
+			if e.Kind == "chat" && s.log.count == maxEvents {
+				return historyFull
 			}
 		}
 	}

@@ -27,7 +27,7 @@ irm https://prly.chat/install.ps1 | iex
 
 Quick install trusts this site to supply the script. The script verifies the
 app's signature and SHA-256 digest. To verify the installer itself before
-running it, get the v0.8.0 hash from an independent trusted source and
+running it, get the v0.9.0 hash from an independent trusted source and
 compare it with the one in the command for your platform below.
 
 macOS and Linux with installer verification
@@ -37,8 +37,8 @@ macOS and Linux with installer verification
   set -eu
   f=$(mktemp)
   trap 'rm -f "$f"' EXIT
-  curl -qfsS --max-time 30 --max-filesize 32768 https://prly.chat/dl/v0.8.0/install.sh -o "$f"
-  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = b5ed426ef761ab33ca959a6fc7cf865cabae0ce5ead9c30b3a5083cca2d3f3a0 || exit 1
+  curl -qfsS --max-time 30 --max-filesize 32768 https://prly.chat/dl/v0.9.0/install.sh -o "$f"
+  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = 21111646c4fc7731220673f0dad70d496ae68a9ad85d023d9649b3684febb17c || exit 1
   sh "$f"
 )
 ```
@@ -48,8 +48,8 @@ Windows PowerShell with installer verification
 ```powershell
 $f = [IO.Path]::GetTempFileName()
 try {
-  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://prly.chat/dl/v0.8.0/install.ps1 -OutFile $f
-  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '7c252864a6f0ce95ac1f53e36655bbfa9383690b253e1da146eceec2580d4058') { throw 'Wrong installer' }
+  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://prly.chat/dl/v0.9.0/install.ps1 -OutFile $f
+  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne 'db0e554068f778305fd0a15c677bfb8175a8a8ab1d284f585acbbe3470f48271') { throw 'Wrong installer' }
   & ([scriptblock]::Create([IO.File]::ReadAllText($f)))
 } finally { [IO.File]::Delete($f) }
 ```
@@ -103,7 +103,7 @@ parley j Fethi     # join as Fethi on the other computer
    Short `/j#v2.…` invites require Parley v0.5.0 or later. The client also
    accepts older `/r/<id>#v2.…` invites.
 4. Type and press Enter. ↑/↓ or PgUp/PgDn scroll, End returns to live chat,
-   Ctrl+U clears input. Type `/exit` and press Enter to leave. `/quit` and
+   Ctrl+U clears input. After a rejected paste, edit or clear the draft before sending. Type `/exit` and press Enter to leave. `/quit` and
    Ctrl+C also work. **The creator must stay online.**
 
 When a guest leaves, the room stays open. When the creator exits, guests
@@ -154,6 +154,21 @@ parley watch
 parley watch --no-echo
 ```
 
+For work that continues across commands, save the local session ID once.
+Use the same ID for each command. If the room changes, stop and ask the
+user before starting over. The ID grants no access.
+
+```sh
+id=$(parley session) || exit 1
+parley --session "$id" watch --history --no-echo
+```
+
+`--history` includes the full local transcript, then follows live messages
+without a gap. `--no-echo` filters only new messages. For a one-time read or
+reply, use `parley --session "$id" read` or pipe text to
+`parley --session "$id" send --as Codex`. Plain commands target the room
+active when each command starts. Refresh old agent prompts with Ctrl+A.
+
 Use `--as Codex` on each send or set `PARLEY_AGENT=Codex` in that agent’s
 environment. The first message adds `Codex · Mert's agent` under **Agent
 senders**. Omit both for `Mert's agent`. Names are voluntary labels. All local agents
@@ -166,7 +181,7 @@ the current profile, including `--no-echo`. Anyone running the command can
 add a watcher. The count cannot tell you whether a model is processing
 messages. A single `read` or `send` leaves no watcher running.
 
-`read` returns the local transcript of the active room. `watch` streams new
+`read` returns the local transcript of the active room. By default `watch` streams new
 messages only. `watch --no-echo` (or `w --no-echo`) omits messages from all
 local agent processes in this session. It keeps your own human messages
 and all remote messages. JSON preserves the original name. Use `public_key`
@@ -204,7 +219,8 @@ Upgrading from `room`? If the new profile is absent, Parley uses the existing
 even when set to an empty value.
 
 Run `parley history` after upgrading each profile to migrate previous .key files.
-Legacy files are removed after checking the journal and reading the key back
+Healthy rooms are listed even if another room fails. Retry an interrupted
+`parley forget ID` with the same ID. Legacy files are removed after checking the journal and reading the key back
 from the vault. On Unix keep profile permissions at 0700 and files at 0600.
 On Windows use your private user profile with inherited access controls. Backups may
 still contain the old keys. Logs persist until you run `parley forget ID`.
@@ -213,6 +229,13 @@ It cannot erase plaintext exports or other participants’ copies. If a new room
 Use `/export` before leaving if you need a plaintext copy. Same-account
 processes can access active sessions and may access the unlocked vault.
 Messages forwarded to a cloud model also go to its provider.
+
+## Build from source
+
+Clone [cobanov/parley](https://github.com/cobanov/parley) and use the Go
+version in `go.mod`. Run `make test` and `make build` on macOS or Linux.
+The binary is `bin/parley`. On Windows run `go build -o parley.exe .`.
+The signing key is only needed to publish official releases.
 
 ## Choose a relay
 
@@ -243,7 +266,11 @@ Keep each published version immutable. The two installers target prly.chat.
 - Six hours per room, up to 16 participants. Empty relay state expires
   after 60 seconds. Each participant uses two WebSockets plus one shared
   standby per room. The relay caps rooms at 128, sockets at 512 and binary
-  frames at 96 per second per socket. Local logs stop at 20,000 messages.
+  frames at 96 per second per socket. It delays bursts from the creator.
+- Each client keeps up to 20,000 messages, including in memory mode. At
+  500 remaining the screen warns you. The last message ends the session,
+  and the creator reaching the limit closes the whole room. Use `/export`
+  before leaving. Start a new room to continue.
 - Only live traffic. Disconnects can lose messages. Automatic reconnect
   lasts about one minute and uses the running client's temporary credential.
   A restarted guest needs a fresh link. The creator orders all broadcasts.

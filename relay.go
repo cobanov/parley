@@ -222,7 +222,7 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if !p.host && other.conn.Write(ctx, websocket.MessageBinary, []byte("paired")) != nil {
 		return
 	}
-	forwardFrames(ctx, other.conn, frames)
+	forwardFrames(ctx, other.conn, frames, p.host)
 }
 
 func (p *peer) waitForPair(ctx context.Context, eof <-chan struct{}) *peer {
@@ -260,7 +260,7 @@ func readFrames(ctx context.Context, from *websocket.Conn, frames chan<- []byte,
 	}
 }
 
-func forwardFrames(ctx context.Context, to *websocket.Conn, frames <-chan []byte) {
+func forwardFrames(ctx context.Context, to *websocket.Conn, frames <-chan []byte, fromHost bool) {
 	start := time.Now()
 	n := 0
 	for {
@@ -277,10 +277,20 @@ func forwardFrames(ctx context.Context, to *websocket.Conn, frames <-chan []byte
 			start = time.Now()
 			n = 0
 		}
-		n++
-		if n > maxFramesPerSecond {
-			return
+		if n == maxFramesPerSecond {
+			// The creator's outgoing stream combines all senders. Apply
+			// backpressure here while keeping the guest ingress limit strict.
+			if !fromHost {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Until(start.Add(time.Second))):
+				start, n = time.Now(), 0
+			}
 		}
+		n++
 		timeout, cancel := context.WithTimeout(ctx, 5*time.Second)
 		err := to.Write(timeout, websocket.MessageBinary, b)
 		cancel()

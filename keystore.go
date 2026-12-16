@@ -86,7 +86,7 @@ func migrateKey(base string, key []byte) error {
 	return removePrivate(base+".key", st)
 }
 
-func deleteKey(base string) error {
+func deleteKey(base string, retry bool) error {
 	legacy, err := privateStat(base + ".key")
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -95,7 +95,7 @@ func deleteKey(base string) error {
 		return unsafeState
 	}
 	err = keyring.Delete(keyService, account(base))
-	if err != nil && (!errors.Is(err, keyring.ErrNotFound) || legacy == nil) {
+	if err != nil && (!errors.Is(err, keyring.ErrNotFound) || legacy == nil && !retry) {
 		return vaultError
 	}
 	if legacy != nil {

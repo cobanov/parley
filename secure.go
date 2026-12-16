@@ -224,7 +224,8 @@ func (h *coordinator) enroll(key string, ticket []byte) chan []byte {
 		h.ticket = ""
 		h.known[key] = &member{}
 	}
-	q := make(chan []byte, 64)
+	// One full-room burst plus presence and departure notices.
+	q := make(chan []byte, maxParticipants*(chatBurst+4))
 	h.online[key] = q
 	return q
 }
@@ -266,12 +267,19 @@ const (
 
 // Caller holds h.mu. Keep notices ordered with signed messages.
 func (h *coordinator) broadcast(b []byte) {
-	for who, out := range h.online {
-		select {
-		case out <- b:
-		default:
-			delete(h.online, who)
-			close(out)
+	// Finish each broadcast before announcing evictions. A departure
+	// notice may evict another slow peer, at most once per connection.
+	for pending := [][]byte{b}; len(pending) != 0; pending = pending[1:] {
+		for who, out := range h.online {
+			select {
+			case out <- pending[0]:
+			default:
+				delete(h.online, who)
+				close(out)
+				if h.drained == nil && who != h.codec.key {
+					pending = append(pending, []byte(leftPrefix+who))
+				}
+			}
 		}
 	}
 }

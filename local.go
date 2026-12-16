@@ -102,7 +102,7 @@ func (ep endpoint) handler(s *session) http.Handler {
 		switch r.URL.Path {
 		case "/send":
 			s.serveSend(w, r)
-		case "/read", "/watch", "/watch/no-echo":
+		case "/read", "/watch", "/watch/no-echo", "/watch/history", "/watch/no-echo/history":
 			s.serveTranscript(w, r)
 		default:
 			http.NotFound(w, r)
@@ -140,11 +140,12 @@ func (s *session) changeWatchers(delta int) {
 func (s *session) serveTranscript(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	rc := http.NewResponseController(w)
-	noEcho := r.URL.Path == "/watch/no-echo"
+	path, replay := strings.CutSuffix(r.URL.Path, "/history")
+	noEcho := path == "/watch/no-echo"
 	enc := json.NewEncoder(w)
-	write := func(events []event) error {
+	write := func(events []event, filter bool) error {
 		for _, e := range events {
-			if noEcho && e.Agent && e.Key == s.c.key {
+			if filter && e.Agent && e.Key == s.c.key {
 				continue
 			}
 			if err := enc.Encode(e.message()); err != nil {
@@ -154,23 +155,28 @@ func (s *session) serveTranscript(w http.ResponseWriter, r *http.Request) {
 		return nil
 	}
 
-	watch := r.URL.Path == "/watch" || noEcho
+	watch := path == "/watch" || noEcho
 	events, changed := s.transcript()
 	pos := 0
 	if watch {
 		// Capture the live tail before showing the watcher in the UI.
-		pos = len(events)
+		if !replay {
+			pos = len(events)
+		}
 		s.changeWatchers(1)
 		defer s.changeWatchers(-1)
 	}
+	// Include earlier agent replies in the snapshot. Filter only live echoes.
+	filter := noEcho && !replay
 	for {
 		if pos < len(events) {
 			rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			if write(events[pos:]) != nil {
+			if write(events[pos:], filter) != nil {
 				return
 			}
 			pos = len(events)
 		}
+		filter = noEcho
 		if !watch || rc.Flush() != nil {
 			return
 		}
@@ -180,7 +186,7 @@ func (s *session) serveTranscript(w http.ResponseWriter, r *http.Request) {
 		case <-s.done:
 			// Shutdown can race the last notification. Drain it once.
 			final, _ := s.transcript()
-			write(final[pos:])
+			write(final[pos:], noEcho)
 			return
 		case <-changed:
 			events, changed = s.transcript()
@@ -188,18 +194,25 @@ func (s *session) serveTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func command(ctx context.Context, dir, action, text string, out io.Writer) error {
+func activeEndpoint(dir, expected string) (endpoint, error) {
 	ep, err := readEndpoint(filepath.Join(dir, "active.json"))
 	if err != nil {
-		return offline
+		return endpoint{}, offline
 	}
+	if expected != "" && ep.Pin != expected {
+		return endpoint{}, errors.New("Parley session changed — stopped")
+	}
+	return ep, nil
+}
+
+func (ep endpoint) command(ctx context.Context, action, text string, out io.Writer) error {
 	req, err := http.NewRequestWithContext(ctx, "POST", "https://"+ep.Address+"/"+action, strings.NewReader(text))
 	if err != nil {
 		return offline
 	}
 	req.Header.Set("Authorization", "Bearer "+ep.Token)
 	c := client(ep.Pin)
-	if action != "watch" && action != "watch/no-echo" {
+	if !strings.HasPrefix(action, "watch") {
 		c.Timeout = 15 * time.Second
 	}
 	res, err := c.Do(req)
@@ -218,7 +231,7 @@ func command(ctx context.Context, dir, action, text string, out io.Writer) error
 		return errors.New(strings.TrimSpace(clean(string(data))))
 	}
 	_, err = io.Copy(out, res.Body)
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && strings.HasPrefix(action, "watch") {
 		return nil
 	}
 	return err

@@ -17,6 +17,8 @@ covers the protocol, trust boundaries and release signing.
 4. `session.record` updates history before notifying readers. A local send
    completes on its own recorded echo. `view.go` draws the transcript,
    `read` returns it and `watch` follows newly appended messages.
+   `watch --history` starts from the same snapshot without a gap. Keep
+   `--session` checks bound to the exact endpoint used for each request.
 
 ## Check a change
 

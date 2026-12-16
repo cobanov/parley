@@ -90,7 +90,7 @@ func TestAgentLabels(t *testing.T) {
 		{[]string{"--as", "Codex", "hello"}, "Codex"},
 		{[]string{"--as", "İpek", "hello"}, "İpek"},
 	} {
-		text, err := agentText(tc.args)
+		text, err := agentText(t.Context(), tc.args)
 		must(t, err)
 		msg := event{Agent: true, Text: text}.message()
 		if msg.AgentName != tc.want || msg.Text != "hello" {
@@ -98,16 +98,16 @@ func TestAgentLabels(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"", "Mert#1234", "fake] hi", "A\nB", "A\x1b[2J", strings.Repeat("x", 17)} {
-		if _, err := agentText([]string{"--as", bad, "hello"}); err == nil {
+		if _, err := agentText(t.Context(), []string{"--as", bad, "hello"}); err == nil {
 			t.Fatal("accepted invalid agent name")
 		}
 	}
-	if _, err := agentText([]string{strings.Repeat("x", maxText)}); err == nil {
+	if _, err := agentText(t.Context(), []string{strings.Repeat("x", maxText)}); err == nil {
 		t.Fatal("label exceeded frame text budget")
 	}
 	t.Setenv("PARLEY_AGENT", "")
 	for _, body := range []string{"hello", "[agent:Codex] hello", "[agent:] [agent:Codex] hello", "--as", "--", "--help"} {
-		text, err := agentText([]string{"--", body})
+		text, err := agentText(t.Context(), []string{"--", body})
 		must(t, err)
 		if msg := (event{Agent: true, Text: text}).message(); msg.AgentName != "" || msg.Text != body {
 			t.Fatal("literal message changed")

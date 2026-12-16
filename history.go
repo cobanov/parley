@@ -16,6 +16,9 @@ import (
 
 const maxEvents = 20000
 
+var historyFull = errors.New("history full — export before leaving")
+var pendingForget = errors.New("unfinished deletion — retry parley forget")
+
 type journal struct {
 	file  *os.File
 	box   cipher.AEAD
@@ -54,6 +57,27 @@ func (j *journal) append(e event) error {
 	return j.file.Sync()
 }
 
+// Check an existing journal before spending a one-use ticket. Do not
+// create a file or key for a new room until its creator admits us.
+func existingHistory(dir, id string) (*journal, []event, error) {
+	if !validID(id) {
+		return nil, nil, badInvite
+	}
+	if setting("HISTORY") != "memory" {
+		for _, suffix := range []string{".log", ".deleting", ".key"} {
+			if _, err := os.Lstat(filepath.Join(dir, id+suffix)); !os.IsNotExist(err) {
+				j, events, err := history(dir, id, true)
+				if err == nil && len(events) == maxEvents {
+					j.file.Close()
+					return nil, nil, historyFull
+				}
+				return j, events, err
+			}
+		}
+	}
+	return nil, nil, nil
+}
+
 func history(dir, id string, live bool) (*journal, []event, error) {
 	if !validID(id) {
 		return nil, nil, errors.New("invalid room ID")
@@ -61,6 +85,9 @@ func history(dir, id string, live bool) (*journal, []event, error) {
 	base := filepath.Join(dir, id)
 	if live && setting("HISTORY") == "memory" {
 		return &journal{id: id}, nil, nil
+	}
+	if _, err := os.Lstat(base + ".deleting"); !os.IsNotExist(err) {
+		return nil, nil, pendingForget
 	}
 	_, logErr := privateStat(base + ".log")
 	if logErr != nil && (!live || !os.IsNotExist(logErr)) {
@@ -126,19 +153,27 @@ func (j *journal) load(base string, legacy []byte, live bool) ([]event, error) {
 	var events []event
 	r := bufio.NewReaderSize(j.file, 64<<10)
 	var offset int64
-	var torn bool
+	var torn, missingNewline bool
 	for {
 		line, err := r.ReadSlice('\n')
-		if err == io.EOF {
-			torn = len(line) > 0
+		if err == io.EOF && len(line) == 0 {
 			break
 		}
-		if err != nil {
+		if err != nil && err != io.EOF {
 			return nil, corruptHistory
 		}
-		e, err := j.decodeRecord(line[:len(line)-1])
+		missingNewline = err == io.EOF
+		record := line
+		if !missingNewline {
+			record = line[:len(line)-1]
+		}
+		e, err := j.decodeRecord(record)
 		if err != nil {
-			return nil, err
+			if !missingNewline {
+				return nil, err
+			}
+			torn = true
+			break
 		}
 		if j.count >= maxEvents {
 			return nil, errors.New("local history limit exceeded")
@@ -154,6 +189,14 @@ func (j *journal) load(base string, legacy []byte, live bool) ([]event, error) {
 			return nil, errors.New("incomplete legacy history")
 		}
 		if err := migrateKey(base, legacy); err != nil {
+			return nil, err
+		}
+	}
+	if live && missingNewline && !torn {
+		if _, err := j.file.WriteString("\n"); err != nil {
+			return nil, err
+		}
+		if err := j.file.Sync(); err != nil {
 			return nil, err
 		}
 	}
@@ -173,29 +216,42 @@ func listHistory(dir string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
+	var failures []error
 	for _, f := range files {
+		if id, ok := strings.CutSuffix(f.Name(), ".deleting"); ok && validID(id) {
+			failures = append(failures, fmt.Errorf("%w %s", pendingForget, id))
+			continue
+		}
 		id, ok := strings.CutSuffix(f.Name(), ".log")
 		if !ok || !validID(id) {
 			continue
 		}
-		base := filepath.Join(dir, id)
-		if _, err := privateStat(base + ".log"); err != nil {
-			return err
-		}
-		if _, err := privateStat(base + ".key"); err == nil {
-			j, _, err := history(dir, id, false)
-			if err != nil {
-				return err
-			}
-			j.file.Close()
-		} else if !os.IsNotExist(err) {
-			return err
+		if err := checkHistory(dir, id); err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", id, err))
+			continue
 		}
 		if _, err := fmt.Fprintln(w, id); err != nil {
 			return err
 		}
 	}
-	return nil
+	return errors.Join(failures...)
+}
+
+func checkHistory(dir, id string) error {
+	base := filepath.Join(dir, id)
+	if _, err := privateStat(base + ".log"); err != nil {
+		return err
+	}
+	if _, err := privateStat(base + ".key"); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	j, _, err := history(dir, id, false)
+	if err != nil {
+		return err
+	}
+	return j.file.Close()
 }
 
 func forget(dir, id string) error {
@@ -208,14 +264,51 @@ func forget(dir, id string) error {
 	}
 	defer lock.Close()
 	base := filepath.Join(dir, id)
-	log, err := privateStat(base + ".log")
+	// The log itself marks a pending deletion. A retry can only remove that
+	// same private file, never a replacement at the normal journal path.
+	path, pending := base+".log", base+".deleting"
+	_, err = os.Lstat(pending)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	retry := err == nil
+	source := path
+	if retry {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			return unsafeState
+		}
+		source = pending
+	}
+	// Windows may defer file identity lookup on a path-based Stat. Capture
+	// it on the verified handle before moving the file to its pending name.
+	f, err := openPrivate(source, os.O_RDONLY)
 	if err != nil {
 		return err
 	}
-	if err = deleteKey(base); err != nil {
+	log, err := f.Stat()
+	f.Close()
+	if err != nil {
 		return err
 	}
-	return removePrivate(base+".log", log)
+	if !retry {
+		if _, err := legacyKey(base); err != nil {
+			return err
+		}
+		if err := os.Rename(path, pending); err != nil {
+			return err
+		}
+	}
+	st, err := privateStat(pending)
+	if err != nil || !os.SameFile(st, log) {
+		return unsafeState
+	}
+	if err := deleteKey(base, retry); err != nil {
+		if !retry {
+			return errors.Join(err, os.Rename(pending, path))
+		}
+		return err
+	}
+	return removePrivate(pending, log)
 }
 
 func escapeMarkdown(s string) string {
