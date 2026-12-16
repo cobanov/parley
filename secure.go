@@ -157,13 +157,14 @@ type member struct {
 // The coordinator runs only inside the creator's TUI. All relay traffic is
 // inner TLS 1.3. Ed25519 signatures remain intact across the fan-out.
 type coordinator struct {
-	mu     sync.Mutex
-	codec  *codec
-	ticket string
-	until  time.Time
-	owner  string
-	known  map[string]*member
-	online map[string]chan []byte
+	mu      sync.Mutex
+	codec   *codec
+	ticket  string
+	until   time.Time
+	owner   string
+	known   map[string]*member
+	online  map[string]chan []byte
+	drained chan struct{}
 }
 
 func newCoordinator(c *codec) *coordinator {
@@ -210,7 +211,7 @@ func (h *coordinator) current(ticket string) bool {
 func (h *coordinator) enroll(key string, ticket []byte) chan []byte {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if _, exists := h.online[key]; exists {
+	if _, exists := h.online[key]; exists || h.drained != nil {
 		return nil
 	}
 	if h.known[key] == nil {
@@ -238,6 +239,9 @@ func (h *coordinator) dispatch(key string, q chan []byte, b []byte) bool {
 	if h.online[key] != q || h.ticket != "" && strings.Contains(e.Text, h.ticket) {
 		return false
 	}
+	if h.drained != nil {
+		return true // Only the final close notice can still be queued.
+	}
 	sender := h.known[key]
 	if e.Seq <= sender.high {
 		return true
@@ -248,6 +252,20 @@ func (h *coordinator) dispatch(key string, q chan []byte, b []byte) bool {
 	if e.Kind == "chat" && !sender.rate.allow(time.Now(), chatBurst+1) {
 		return false
 	}
+	h.broadcast(b)
+	return true
+}
+
+// Only the coordinator writes these short notices into the pinned TLS
+// stream. They are shorter than an Ed25519 signature, so dispatch rejects
+// them from guests and older clients safely ignore them.
+const (
+	roomClosed = "Room closed"
+	leftPrefix = "left "
+)
+
+// Caller holds h.mu. Keep notices ordered with signed messages.
+func (h *coordinator) broadcast(b []byte) {
 	for who, out := range h.online {
 		select {
 		case out <- b:
@@ -256,16 +274,39 @@ func (h *coordinator) dispatch(key string, q chan []byte, b []byte) bool {
 			close(out)
 		}
 	}
-	return true
 }
 
 func (h *coordinator) disconnect(key string, q chan []byte) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	// A slow peer may already have been evicted and reconnected.
-	if h.online[key] == q {
-		delete(h.online, key)
-		close(q)
+	if h.online[key] != q {
+		return
+	}
+	delete(h.online, key)
+	close(q)
+	if h.drained != nil {
+		if len(h.online) == 0 {
+			close(h.drained)
+		}
+	} else if key != h.codec.key {
+		h.broadcast([]byte(leftPrefix + key))
+	}
+}
+
+// Wait briefly for guests to receive the notice and close their tunnels.
+// Older clients and unreachable peers must never block local shutdown.
+func (h *coordinator) shutdown() {
+	h.mu.Lock()
+	h.drained = make(chan struct{})
+	h.broadcast([]byte(roomClosed))
+	wait := len(h.online) > 0
+	h.mu.Unlock()
+	if wait {
+		select {
+		case <-h.drained:
+		case <-time.After(750 * time.Millisecond):
+		}
 	}
 }
 

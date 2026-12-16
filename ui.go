@@ -86,6 +86,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		select {
 		case <-m.s.done:
+			m.reveal = time.Time{}
+			m.note = ""
 			return m, nil
 		default:
 			return m, m.listen()
@@ -115,7 +117,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) handleKey(key tea.KeyPressMsg) tea.Cmd {
-	switch key.String() {
+	k := key.String()
+	switch k {
+	case "ctrl+n", "ctrl+y", "ctrl+a", "tab", "ctrl+i":
+		select {
+		case <-m.s.done:
+			m.note = "Session ended · /exit or /export"
+			return nil
+		default:
+		}
+	}
+	switch k {
 	case "ctrl+c", "ctrl+d":
 		return tea.Quit
 	case "ctrl+n":
@@ -143,7 +155,7 @@ func (m *model) handleKey(key tea.KeyPressMsg) tea.Cmd {
 			events, _ := m.s.transcript()
 			m.anchor = len(events)
 		}
-		if key.String() == "up" {
+		if k == "up" {
 			m.scroll++
 		} else {
 			m.scroll += max(1, m.h-6)

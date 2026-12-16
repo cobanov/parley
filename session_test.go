@@ -250,3 +250,100 @@ func TestLocalChatLimit(t *testing.T) {
 		t.Fatal("rate-limited message entered the room")
 	}
 }
+
+func TestDepartureAndRoomClose(t *testing.T) {
+	i, _ := server(t)
+	a, stopA := participantAt(t, t.TempDir(), i, "Ada", true)
+	dir := t.TempDir()
+	b, _ := participantAt(t, dir, a.hub.invitation(false), "Bora", false)
+	c, stopC := participantAt(t, t.TempDir(), a.hub.invitation(false), "Cem", false)
+
+	must(t, c.submit(t.Context(), roomClosed, false))
+	eventually(t, func() bool { return len(snapshot(b)) == 1 })
+	if b.viewState().status != "Connected" {
+		t.Fatal("a text message closed the room")
+	}
+	stopC()
+	for _, s := range []*session{a, b} {
+		eventually(t, func() bool {
+			view := s.viewState()
+			return view.left != nil && view.left.key == c.c.key
+		})
+		for _, person := range s.viewState().people {
+			if person.key == c.c.key {
+				t.Fatal("departed guest still online")
+			}
+		}
+	}
+	must(t, b.submit(t.Context(), "still here", false))
+	watched := make(chan error, 1)
+	go func() { watched <- command(t.Context(), dir, "watch", "", io.Discard) }()
+	eventually(t, func() bool { return b.viewState().watchers == 1 })
+	stopA()
+	eventually(t, func() bool { return b.viewState().status == roomClosed })
+	select {
+	case err := <-watched:
+		must(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("watch kept running after room closure")
+	}
+	if err := b.submit(t.Context(), "late", true); err != offline || len(snapshot(b)) != 2 {
+		t.Fatal("room closure allowed sending or changed history")
+	}
+}
+
+func TestWatchCountIsLocal(t *testing.T) {
+	i, _ := server(t)
+	dir := t.TempDir()
+	a, _ := participantAt(t, dir, i, "Ada", true)
+	b, _ := participantAt(t, t.TempDir(), a.hub.invitation(false), "Bora", false)
+	must(t, command(t.Context(), dir, "read", "", io.Discard))
+	must(t, command(t.Context(), dir, "send", "one shot", io.Discard))
+	if a.viewState().watchers != 0 {
+		t.Fatal("a one-shot command became a watcher")
+	}
+	start := func(path string) context.CancelFunc {
+		ctx, cancel := context.WithCancel(t.Context())
+		go func() { _ = command(ctx, dir, path, "", io.Discard) }()
+		return cancel
+	}
+	first := start("watch")
+	second := start("watch/no-echo")
+	eventually(t, func() bool { return a.viewState().watchers == 2 })
+	if b.viewState().watchers != 0 {
+		t.Fatal("remote client counted local watchers")
+	}
+	first()
+	eventually(t, func() bool { return a.viewState().watchers == 1 })
+	second()
+	eventually(t, func() bool { return a.viewState().watchers == 0 })
+}
+
+func TestCreatorNoticesRejectGuestInjection(t *testing.T) {
+	c := newCodec(invitation(t), "Host")
+	h := newCoordinator(c)
+	owner := h.enroll(c.key, nil)
+	guest := newCodec(c.inv, "Guest")
+	ticket, err := b64.DecodeString(c.inv.secret)
+	must(t, err)
+	q := h.enroll(guest.key, ticket)
+	if q == nil {
+		t.Fatal("guest enrollment failed")
+	}
+	for _, notice := range []string{roomClosed, leftPrefix + c.key} {
+		if h.dispatch(guest.key, q, []byte(notice)) || len(owner) != 0 {
+			t.Fatal("guest forged a coordinator notice")
+		}
+	}
+	h.disconnect(guest.key, q)
+	if len(owner) != 1 || string(<-owner) != leftPrefix+guest.key {
+		t.Fatal("guest disconnect produced no notice")
+	}
+	if h.enroll(guest.key, nil) == nil {
+		t.Fatal("guest could not reconnect")
+	}
+	h.disconnect(guest.key, q)
+	if len(owner) != 0 {
+		t.Fatal("stale connection removed the reconnected guest")
+	}
+}

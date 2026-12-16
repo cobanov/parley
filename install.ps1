@@ -2,7 +2,7 @@
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $version = 'v0.7.1'
+    $version = 'v0.8.0'
     $url = "https://prly.chat/dl/$version"
     $cpu = $env:PROCESSOR_ARCHITEW6432
     if (!$cpu) { $cpu = $env:PROCESSOR_ARCHITECTURE }

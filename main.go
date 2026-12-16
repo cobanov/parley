@@ -17,7 +17,7 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "v0.7.1"
+const version = "v0.8.0"
 const publicRelay = "prly.chat"
 
 // This text is copied into another harness. Keep it independent of all room data.
@@ -129,7 +129,8 @@ func chat(ctx context.Context, dir string, create bool, name string) error {
 		return err
 	}
 	defer lock.Close()
-	hostCtx, stopHost := context.WithCancel(ctx)
+	// The embedded relay must outlive the final room notice.
+	hostCtx, stopHost := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopHost()
 	var i invite
 	// A joiner may paste the invitation immediately. Always read it hidden first.
@@ -300,7 +301,7 @@ func messageText(args []string) (string, error) {
 }
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	err := run(ctx, os.Args[1:])
 	interrupted := ctx.Err() != nil
 	stop()

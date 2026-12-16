@@ -27,7 +27,7 @@ irm https://prly.chat/install.ps1 | iex
 
 Quick install trusts this site to supply the script. The script verifies the
 app's signature and SHA-256 digest. To verify the installer itself before
-running it, get the v0.7.1 hash from an independent trusted source and
+running it, get the v0.8.0 hash from an independent trusted source and
 compare it with the one in the command for your platform below.
 
 macOS and Linux with installer verification
@@ -37,8 +37,8 @@ macOS and Linux with installer verification
   set -eu
   f=$(mktemp)
   trap 'rm -f "$f"' EXIT
-  curl -qfsS --max-time 30 --max-filesize 32768 https://prly.chat/dl/v0.7.1/install.sh -o "$f"
-  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = 5ff7251a0e18d82317c322bee5aa84430bd09949a888d1ea02283429f792ea2c || exit 1
+  curl -qfsS --max-time 30 --max-filesize 32768 https://prly.chat/dl/v0.8.0/install.sh -o "$f"
+  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = b5ed426ef761ab33ca959a6fc7cf865cabae0ce5ead9c30b3a5083cca2d3f3a0 || exit 1
   sh "$f"
 )
 ```
@@ -48,8 +48,8 @@ Windows PowerShell with installer verification
 ```powershell
 $f = [IO.Path]::GetTempFileName()
 try {
-  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://prly.chat/dl/v0.7.1/install.ps1 -OutFile $f
-  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '49aa540258d86333e7f904d36d41db4800f7638cb7d7d49a23a552c353d4a87b') { throw 'Wrong installer' }
+  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://prly.chat/dl/v0.8.0/install.ps1 -OutFile $f
+  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '7c252864a6f0ce95ac1f53e36655bbfa9383690b253e1da146eceec2580d4058') { throw 'Wrong installer' }
   & ([scriptblock]::Create([IO.File]::ReadAllText($f)))
 } finally { [IO.File]::Delete($f) }
 ```
@@ -106,6 +106,11 @@ parley j Fethi     # join as Fethi on the other computer
    Ctrl+U clears input. Type `/exit` and press Enter to leave. `/quit` and
    Ctrl+C also work. **The creator must stay online.**
 
+When a guest leaves, the room stays open. When the creator exits, guests
+see **Room closed** and can still use `/export` or `/exit`. If the close
+notice cannot arrive (for example after a crash), clients try to reconnect.
+Use v0.8.0 or later on both ends for these notices.
+
 The shortcuts `c j a r s w u` expand to `create join agent read send watch update`.
 Parley asks for your name once per local profile, after the hidden invite
 prompt when joining. Choose 1–16 letters, digits, dots, dashes or underscores,
@@ -150,11 +155,16 @@ parley watch --no-echo
 ```
 
 Use `--as Codex` on each send or set `PARLEY_AGENT=Codex` in that agent’s
-environment. The first message adds `Codex · Mert's agent` to the sidebar.
-Omit both for `Mert's agent`. Names are voluntary labels. All local agents
+environment. The first message adds `Codex · Mert's agent` under **Agent
+senders**. Omit both for `Mert's agent`. Names are voluntary labels. All local agents
 share the human session’s public key and permissions. Older clients show
 the name in the message as `[agent:Codex]`. Use `parley send --help` for
 options. To send a literal flag, use `parley send -- --help` or pipe stdin.
+
+**Local watchers** counts open `parley watch` streams on this device for
+the current profile, including `--no-echo`. Anyone running the command can
+add a watcher. The count cannot tell you whether a model is processing
+messages. A single `read` or `send` leaves no watcher running.
 
 `read` returns the local transcript of the active room. `watch` streams new
 messages only. `watch --no-echo` (or `w --no-echo`) omits messages from all

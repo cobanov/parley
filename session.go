@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -29,14 +31,17 @@ type session struct {
 	high map[string]uint64
 	rate chatRate
 
-	mu      sync.Mutex
-	status  string
-	latency time.Duration
-	people  map[string]participant
-	events  []event
-	changed chan struct{}
+	mu       sync.Mutex
+	status   string
+	latency  time.Duration
+	people   map[string]participant
+	watchers int
+	left     *participant
+	events   []event
+	changed  chan struct{}
 }
 
+var closedByHost = errors.New(roomClosed)
 var offline = errors.New("room offline")
 var rateLimited = errors.New("message rate limit reached — wait a second before sending")
 var uncertain = errors.New("delivery unknown — check parley read before retrying")
@@ -62,6 +67,7 @@ func (s *session) state(status string) {
 	s.status = status
 	s.latency = 0
 	s.people = map[string]participant{}
+	s.left = nil
 	s.notify()
 }
 
@@ -80,6 +86,7 @@ func openRoom(ctx context.Context, dir string, i invite, name string, create boo
 		changed: make(chan struct{}),
 	}
 	ctx, stop := context.WithTimeout(ctx, lifetime)
+	closeRoom := stop
 	if create {
 		if i.owner == nil {
 			stop()
@@ -91,17 +98,24 @@ func openRoom(ctx context.Context, dir string, i invite, name string, create boo
 			stop()
 			return nil, err
 		}
-		go s.hub.listen(ctx, ws)
+		// Keep the guest tunnels alive while the creator sends the final notice.
+		guestCtx, stopGuests := context.WithCancel(context.WithoutCancel(ctx))
+		go s.hub.listen(guestCtx, ws)
+		closeRoom = func() {
+			stop()
+			s.hub.shutdown()
+			stopGuests()
+		}
 	}
 	conn, err := s.dial(ctx, true)
 	if err != nil {
-		stop()
+		closeRoom()
 		return nil, err
 	}
 	s.log, s.events, err = history(dir, i.id, true)
 	if err != nil {
 		conn.CloseNow()
-		stop()
+		closeRoom()
 		return nil, err
 	}
 	for _, e := range s.events {
@@ -109,7 +123,8 @@ func openRoom(ctx context.Context, dir string, i invite, name string, create boo
 	}
 	s.state("Connected")
 	go func() {
-		defer stop()
+		defer close(s.done)
+		defer closeRoom()
 		s.run(ctx, conn)
 	}()
 	return s, nil
@@ -143,7 +158,6 @@ func (s *session) submit(ctx context.Context, text string, agent bool) error {
 }
 
 func (s *session) run(ctx context.Context, conn *link) {
-	defer close(s.done)
 	if s.log.file != nil {
 		defer s.log.file.Close()
 	}
@@ -154,7 +168,7 @@ func (s *session) run(ctx context.Context, conn *link) {
 			s.state("Closed")
 			return
 		}
-		if err == storageError {
+		if err == closedByHost || err == storageError {
 			s.state(err.Error())
 			return
 		}
@@ -211,13 +225,22 @@ func (conn *link) measure(ctx context.Context, measured chan<- measurement) {
 	}
 }
 
+// Called under s.mu. A signed bye and a tunnel closure can arrive together.
+func (s *session) removeParticipant(key string) {
+	if p, ok := s.people[key]; ok {
+		delete(s.people, key)
+		s.left = &p
+	}
+}
+
 func (s *session) updatePresence(latency time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.latency = latency
+	s.left = nil
 	for key, person := range s.people {
 		if time.Since(person.seen) > 38*time.Second {
-			delete(s.people, key)
+			s.removeParticipant(key)
 		}
 	}
 	s.notify()
@@ -233,8 +256,11 @@ func (s *session) record(e event) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e.Kind == "bye" {
-		delete(s.people, e.Key)
+		s.removeParticipant(e.Key)
 	} else {
+		if e.Kind == "chat" || s.left != nil && s.left.key == e.Key {
+			s.left = nil
+		}
 		agents := s.people[e.Key].agents
 		if e.Agent {
 			name := e.message().AgentName
@@ -333,6 +359,19 @@ func (s *session) online(parent context.Context, conn *link) error {
 		case frame, ok := <-incoming:
 			if !ok {
 				return offline
+			}
+			if len(frame) < ed25519.SignatureSize {
+				notice := string(frame)
+				if notice == roomClosed {
+					return closedByHost
+				}
+				if key, ok := strings.CutPrefix(notice, leftPrefix); ok && validKey(key) {
+					s.mu.Lock()
+					s.removeParticipant(key)
+					s.notify()
+					s.mu.Unlock()
+				}
+				continue
 			}
 			e, err := s.c.verify(frame)
 			if err != nil || s.high[e.Key] >= e.Seq {

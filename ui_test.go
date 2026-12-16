@@ -153,3 +153,45 @@ func TestLeaveChat(t *testing.T) {
 		t.Fatal("matched a prefix instead of an exact command")
 	}
 }
+
+func TestRoomStatusAndWatchers(t *testing.T) {
+	c := newCodec(invitation(t), "Mert")
+	s := &session{c: c, status: "Connected", watchers: 2, changed: make(chan struct{}), done: make(chan struct{}),
+		people: map[string]participant{c.key: {c.key, c.name, []string{"Nova"}, time.Now()}}}
+	m := &model{s: s, w: 108, h: 18, colors: map[string]int{}}
+	content := func() string { return ansi.Strip(m.View().Content) }
+	before, agents, ok := strings.Cut(content(), "AGENT SENDERS")
+	if !ok || !strings.Contains(agents, "Nova") || strings.Contains(before, "Nova") || !strings.Contains(before, "Local watchers · 2") {
+		t.Fatal("agent senders and local watcher count must be distinct from online participants")
+	}
+	m.w = 45
+	if !strings.Contains(content(), "Local watchers · 2") {
+		t.Fatal("watchers missing in compact mode")
+	}
+	s.left = &participant{name: "Cem", key: "other"}
+	m.note = "Invitation copied"
+	for _, width := range []int{20, 45, 108} {
+		m.w = width
+		if !strings.Contains(content(), "Cem left") {
+			t.Fatal("departure hidden by a clipboard message")
+		}
+	}
+	s.state("Reconnecting")
+	if strings.Contains(content(), roomClosed) || !strings.Contains(content(), "Reconnecting") {
+		t.Fatal("a network interruption is not a room closure")
+	}
+	s.state(roomClosed)
+	close(s.done)
+	m.Update(refreshed{})
+	for _, width := range []int{48, 108} {
+		m.w = width
+		body := content()
+		if strings.Count(body, "Room closed") != 1 || strings.Count(body, "/export") != 1 || strings.Count(body, "/exit") != 1 ||
+			strings.Contains(body, "ONLINE") || strings.Contains(body, "Local watchers") || strings.Contains(body, "Type below") {
+			t.Fatal("closed room still looks connected or lacks exit options")
+		}
+	}
+	if cmd := m.handleKey(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl}); cmd != nil {
+		t.Fatal("closed room offered an agent prompt")
+	}
+}

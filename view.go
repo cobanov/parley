@@ -117,17 +117,27 @@ func (m *model) stream(events []event, w, h int) []string {
 	return all[max(0, end-h):end]
 }
 
-func (s *session) viewState() ([]event, []participant, string, time.Duration) {
+type roomView struct {
+	events   []event
+	people   []participant
+	status   string
+	latency  time.Duration
+	watchers int
+	left     *participant
+}
+
+func (s *session) viewState() roomView {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	people := make([]participant, 0, len(s.people))
 	for _, p := range s.people {
 		people = append(people, p)
 	}
-	return s.events, people, s.status, s.latency
+	return roomView{s.events, people, s.status, s.latency, s.watchers, s.left}
 }
 
-func (m *model) sidebar(people []participant, connectionLine string, width int) []string {
+func (m *model) sidebar(room roomView, connectionLine string, width int) []string {
+	people := room.people
 	sort.Slice(people, func(i, j int) bool {
 		if people[i].name == people[j].name {
 			return people[i].key < people[j].key
@@ -142,13 +152,16 @@ func (m *model) sidebar(people []participant, connectionLine string, width int) 
 		return nil
 	}
 	h := m.h
-	right := []string{
-		"  " + lip.NewStyle().Bold(true).Render("Parley · "+m.s.c.inv.id[:8]),
-		"  " + m.sub(connectionLine),
-		"  " + m.sub("End-to-end encrypted"),
-		"",
-		m.sub("  ONLINE"),
+	right := []string{"  " + lip.NewStyle().Bold(true).Render("Parley · "+m.s.c.inv.id[:8])}
+	if room.status != "Connected" {
+		for len(right) < h-2 {
+			right = append(right, "")
+		}
+		return append(right, m.sub("  /export  Plaintext"), m.sub("  /exit    Leave"))
 	}
+	right = append(right, m.sub("  "+connectionLine), m.sub("  End-to-end encrypted"),
+		m.sub(fmt.Sprintf("  Local watchers · %d", room.watchers)), "", m.sub("  ONLINE"))
+	var agents []string
 	for _, p := range people {
 		suffix := m.tags.suffix(p.name, p.key, false)
 		if p.key == m.s.c.key {
@@ -158,12 +171,19 @@ func (m *model) sidebar(people []participant, connectionLine string, width int) 
 		right = append(right, "  "+m.label(p.key, false, "• "+name))
 		for _, alias := range p.agents {
 			agent := m.agentName(p.name, p.key, alias, width-5)
-			right = append(right, "  "+m.label(p.key, true, "• "+agent))
+			agents = append(agents, "  "+m.label(p.key, true, agent))
 		}
 	}
-	if len(right) > h-5 {
-		more := len(right) - (h - 6)
-		right = append(right[:h-6], m.sub(fmt.Sprintf("  + %d more", more)))
+	if len(agents) > 0 && len(right)+2 <= h-4 {
+		if len(right)+len(agents)+2 <= h-4 {
+			right = append(right, "")
+		}
+		right = append(right, m.sub("  AGENT SENDERS"))
+		right = append(right, agents...)
+	}
+	if len(right) > h-4 {
+		more := len(right) - (h - 5)
+		right = append(right[:h-5], m.sub(fmt.Sprintf("  + %d more", more)))
 	}
 	for len(right) < h-4 {
 		right = append(right, "")
@@ -175,7 +195,7 @@ func (m *model) sidebar(people []participant, connectionLine string, width int) 
 	return append(right, m.sub(shortcut), m.sub("  Ctrl+A   Agent prompt"), m.sub("  /export  Plaintext"), m.sub("  /exit    Leave"))
 }
 
-func (m *model) heading(status, connectionLine string, side int) []string {
+func (m *model) heading(room roomView, connectionLine string, side int) []string {
 	id := m.s.c.inv.id[:8]
 	memoryOnly := m.s.log != nil && m.s.log.file == nil
 	if !m.reveal.IsZero() {
@@ -197,8 +217,11 @@ func (m *model) heading(status, connectionLine string, side int) []string {
 		}
 		return append(rows, m.sub("  One use · 5 min · Ctrl+N replaces link.  "+connectionLine+" · E2EE"), "")
 	}
-	if status != "Connected" {
-		return []string{m.sub("  " + status), ""}
+	if room.status == roomClosed {
+		return []string{lip.NewStyle().Bold(true).Render("  "+roomClosed) + m.sub(" · Read only"), ""}
+	}
+	if room.status != "Connected" {
+		return []string{m.sub("  " + room.status), ""}
 	}
 
 	var head string
@@ -215,7 +238,18 @@ func (m *model) heading(status, connectionLine string, side int) []string {
 	if memoryOnly {
 		head = m.sub("  Memory only · ") + head
 	}
-	return []string{head, ""}
+	detail := ""
+	if side == 0 {
+		detail = fmt.Sprintf("  Local watchers · %d", room.watchers)
+	}
+	if p := room.left; p != nil {
+		left := "  " + taggedName(p.name, m.tags.suffix(p.name, p.key, false)+" left", m.w-side-3)
+		if detail != "" && lip.Width(left+detail)+1 <= m.w {
+			left = detail + " ·" + left
+		}
+		detail = left
+	}
+	return []string{head, m.sub(detail)}
 }
 
 func (m *model) prompt(width int) string {
@@ -234,7 +268,8 @@ func (m *model) View() tea.View {
 		return v
 	}
 
-	events, people, status, latency := m.s.viewState()
+	room := m.s.viewState()
+	events := room.events
 	// Remember collisions through disconnects. Index each chat only once.
 	if m.tags == nil {
 		m.tags = make(nameTags)
@@ -243,20 +278,20 @@ func (m *model) View() tea.View {
 		m.tags.add(e.Name, e.Key)
 	}
 	m.indexed = len(events)
-	for _, p := range people {
+	for _, p := range room.people {
 		m.tags.add(p.name, p.key)
 	}
-	connectionLine := status
-	if latency > 0 {
-		connectionLine += fmt.Sprintf(" · %d ms", max(1, latency.Milliseconds()))
+	connectionLine := room.status
+	if room.latency > 0 {
+		connectionLine += fmt.Sprintf(" · %d ms", max(1, room.latency.Milliseconds()))
 	}
 	side := 0
 	if w >= 88 && h >= 14 && m.reveal.IsZero() {
 		side = max(25, w/4)
 	}
 	main := w - side
-	right := m.sidebar(people, connectionLine, side)
-	rows := m.heading(status, connectionLine, side)
+	right := m.sidebar(room, connectionLine, side)
+	rows := m.heading(room, connectionLine, side)
 
 	top := min(len(rows), h-3)
 	rows = rows[:top]
@@ -269,7 +304,9 @@ func (m *model) View() tea.View {
 	lines := m.stream(events, main, height)
 	if len(events) == 0 {
 		lines = []string{m.sub("  No messages yet. Type below to begin.")}
-		if m.s.hub != nil && m.reveal.IsZero() && status == "Connected" {
+		if room.status != "Connected" {
+			lines = nil
+		} else if m.s.hub != nil && m.reveal.IsZero() {
 			lines = []string{"  Invitation ready · one use · 5 min", m.sub("  Ctrl+Y copy   Tab reveal   Ctrl+N replace")}
 			if main < 46 {
 				lines = []string{"  Ctrl+Y copy invite", "  Tab reveal link", "  Ctrl+N replace"}
@@ -284,6 +321,13 @@ func (m *model) View() tea.View {
 
 	if note == "" {
 		note = strings.Repeat("─", main-4)
+		if room.status != "Connected" && room.status != "Reconnecting" {
+			if side == 0 {
+				note = "/exit · /export plaintext"
+			} else if m.s.log != nil && m.s.log.file == nil {
+				note = "Memory only · Export before leaving to keep a copy"
+			}
+		}
 	}
 	prompt := m.prompt(main)
 	rows = append(rows, "  "+m.sub(note), prompt)

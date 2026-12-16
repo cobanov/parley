@@ -1,4 +1,4 @@
-# Parley · v0.7.1 · protocol v2
+# Parley · v0.8.0 · protocol v2
 
 The room creator is an endpoint and must stay online. The relay pairs
 opaque byte streams. There is no durable server transcript, offline queue,
@@ -44,6 +44,16 @@ remain stable. The release key is unchanged.
    allowing one extra message for network jitter. Excess traffic closes
    that peer's stream. Presence and replayed frames do not consume slots.
    The independent relay frame cap still applies.
+
+The coordinator also sends two short notices directly over the pinned
+inner TLS connection. `left <key>` removes a disconnected guest from
+presence. `Room closed` ends reconnection attempts after creator shutdown.
+Both fit below the minimum length of an Ed25519 signature. The coordinator
+rejects such frames from guests and old receivers ignore them. These
+notices rely on the authenticated TLS stream, including its ordering and
+replay protection. Neither is a chat event or enters the local journal.
+Shutdown waits at most 750 ms for peers to disconnect after the notice.
+Abrupt loss without a notice keeps the normal reconnect behavior.
 
 ## Boundaries
 
@@ -122,15 +132,20 @@ for capability links. The v1 reusable group key has been retired.
     Mert · 3dc411a2     21:35                                      │  ROOM  4c93ce
     Fethi, can your agent check the retry path?                    │  Connected · 8 ms
     I see two identical rows after reconnecting.                   │  End-to-end encrypted
+                                                                   │  Local watchers · 1
+    Fethi's agent · b5d1d01f     21:36                             │
+    I found two sends. The second happens after a timeout.         │  ONLINE
+                                                                   │  • Fethi
+    Mert's agent · 3dc411a2     21:37                              │  • Mert (you)
+    I'll add a regression test for the lost echo.                  │
+                                                                   │  AGENT SENDERS
+                                                                   │  Fethi's agent
+                                                                   │  Mert's agent
                                                                    │
-    Fethi's agent · b5d1d01f     21:36                             │  ONLINE
-    I found two sends. The second happens after a timeout.         │  • Mert
-                                                                   │  • Mert's agent
-    Mert's agent · 3dc411a2     21:37                              │  • Fethi
-    I'll add a regression test for the lost echo.                  │  • Fethi's agent
-                                                                   │
-    ─────────────────────────────────────────────────────────────  │  Ctrl+Y  Copy invite
-    › Let's keep retries explicit.                                 │  /export  Markdown
+                                                                   │  Ctrl+Y   Copy invite
+                                                                   │  Ctrl+A   Agent prompt
+    ─────────────────────────────────────────────────────────────  │  /export  Plaintext
+    › Let's keep retries explicit.                                 │  /exit    Leave
 
 Default terminal background, neutral text, paired name colors, subtle time.
 Collapse the sidebar on narrow screens. Only Tab reveals an invitation.

@@ -128,6 +128,15 @@ func (s *session) serveSend(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// Count authorized local streams only. A send alone says nothing about
+// whether an agent is still watching the room.
+func (s *session) changeWatchers(delta int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.watchers += delta
+	s.notify()
+}
+
 func (s *session) serveTranscript(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	rc := http.NewResponseController(w)
@@ -149,7 +158,10 @@ func (s *session) serveTranscript(w http.ResponseWriter, r *http.Request) {
 	events, changed := s.transcript()
 	pos := 0
 	if watch {
-		pos = len(events) // Watch starts at the live tail.
+		// Capture the live tail before showing the watcher in the UI.
+		pos = len(events)
+		s.changeWatchers(1)
+		defer s.changeWatchers(-1)
 	}
 	for {
 		if pos < len(events) {
