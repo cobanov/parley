@@ -60,7 +60,7 @@ func TestLandingPage(t *testing.T) {
 			t.Error("lost plain-text installation help")
 		}
 	}
-	for _, path := range []string{"/r/test", "/join.html", "/index.html", "/private.txt", "/../README.md", "/site.js?test", "/dl/v0.4.0/site.js"} {
+	for _, path := range []string{"/r/test", "/join.html", "/index.html", "/private.txt", "/../README.md", "/site.js?test", "/dl/" + version + "/site.js"} {
 		w := serve(dir, path, browser)
 		if w.Code != 404 || w.Header().Get("Content-Security-Policy") != defaultCSP {
 			t.Errorf("unexpected site fallback for %s", path)

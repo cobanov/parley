@@ -1,4 +1,4 @@
-# Parley · v0.4.0 · protocol v2
+# Parley · v0.5.0 · protocol v2
 
 The room creator is an endpoint and must stay online. The relay pairs
 opaque byte streams. There is no durable server transcript, offline queue,

@@ -23,7 +23,7 @@ irm https://parley.cobanov.dev/install.ps1 | iex
 
 Quick install trusts this site to supply the script. The script verifies the
 app's signature and SHA-256 digest. To verify the installer itself before
-running it, get the v0.4.0 hash from an independent trusted source and
+running it, get the v0.5.0 hash from an independent trusted source and
 compare it with the one in the command for your platform below.
 
 macOS and Linux with installer verification
@@ -33,8 +33,8 @@ macOS and Linux with installer verification
   set -eu
   f=$(mktemp)
   trap 'rm -f "$f"' EXIT
-  curl -qfsS --max-time 30 --max-filesize 32768 https://parley.cobanov.dev/dl/v0.4.0/install.sh -o "$f"
-  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = 1dc8d17e45581af59cd233e11e6dbc74c27dd9f06adebf76e9dae5eccf0e06b1 || exit 1
+  curl -qfsS --max-time 30 --max-filesize 32768 https://parley.cobanov.dev/dl/v0.5.0/install.sh -o "$f"
+  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = adb8f7ed2e2c3fea8e67296a09cf919bf9a85fe7bb932a876d7e3d6b6d47bb3c || exit 1
   sh "$f"
 )
 ```
@@ -44,8 +44,8 @@ Windows PowerShell with installer verification
 ```powershell
 $f = [IO.Path]::GetTempFileName()
 try {
-  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://parley.cobanov.dev/dl/v0.4.0/install.ps1 -OutFile $f
-  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '4f89d5357f61d31651775f6d0976fb031e7b7a3841aa8859be2820b1cbd7f443') { throw 'Wrong installer' }
+  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://parley.cobanov.dev/dl/v0.5.0/install.ps1 -OutFile $f
+  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '41b24dc8937c3eb171fd64cb5665b5540bc9042e7f4b345aa039745e240c5f41') { throw 'Wrong installer' }
   & ([scriptblock]::Create([IO.File]::ReadAllText($f)))
 } finally { [IO.File]::Delete($f) }
 ```
@@ -64,9 +64,9 @@ PATH edits. The installer uses a sibling `.parley.sha256` to recognize previous 
 together. Use a trusted PATH and parent directories. The stamp alone cannot
 protect against software running as you.
 
-Parley v0.4.0 is the new name for `room`. It speaks the same protocol as
-`room` v0.3.x. Close the previous session before switching. The new command
-is `parley`. Installing it leaves any existing `room` executable untouched.
+To update, close Parley and rerun the same install command. Check with
+`parley --version`. Both sides should update for short invitations. Older
+`room` executables are left untouched.
 
 Alternatively, build from source with Go 1.27.5 or newer using
 `go build -o parley .` and run `./parley`. No runtime or installer is required.
@@ -94,7 +94,7 @@ parley j Fethi     # join as Fethi on the other computer
    prompt and press Enter. Never put the link in a shell command. Copy it
    directly from the private message to avoid browser history. Opening a
    hosted link shows instructions and does not redeem the invitation.
-   Short `/j#v2.…` invites require an updated guest. The new client also
+   Short `/j#v2.…` invites require Parley v0.5.0 or later. The client also
    accepts older `/r/<id>#v2.…` invites.
 4. Type and press Enter. ↑/↓ or PgUp/PgDn scroll, End returns to live chat,
    Ctrl+U clears input, Ctrl+C leaves. **The creator must stay online.**

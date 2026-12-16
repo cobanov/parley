@@ -16,7 +16,7 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "v0.4.0"
+const version = "v0.5.0"
 const publicRelay = "parley.cobanov.dev"
 
 var usage = errors.New(`Parley · encrypted terminal chat
