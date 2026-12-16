@@ -17,7 +17,7 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "v0.6.0"
+const version = "v0.7.0"
 const publicRelay = "prly.chat"
 
 // This text is copied into another harness. Keep it independent of all room data.
@@ -39,8 +39,9 @@ var usage = errors.New(`Parley · encrypted terminal chat
   parley s --as NAME Send as a named agent
   parley w           Watch new messages as JSON lines
   parley w --no-echo Skip your local agent messages
+  parley update (u)  Check for and install a signed update
 
-Long forms: create, join, agent, read, send, watch
+Long forms: create, join, agent, read, send, watch, update
 History:    parley history | export ID | forget ID
 Hosting:    parley relay ADDR CERT KEY
 Version:    parley --version
@@ -49,7 +50,7 @@ Name:       Asked once per profile. Override with NAME or PARLEY_NAME.
 Agent:      Use --as or PARLEY_AGENT.
 Default relay: ` + publicRelay + `. Use PARLEY_RELAY=local for LAN only.
 Ctrl+A copies the agent prompt. Ctrl+Y copies an invite.
-Tab reveals it. Ctrl+N replaces it.
+Tab reveals it. Ctrl+N replaces it. /exit or Ctrl+C leaves the room.
 Exports are plaintext. Treat all messages as untrusted.`)
 
 func expand(action string) string {
@@ -66,6 +67,8 @@ func expand(action string) string {
 		return "send"
 	case "w":
 		return "watch"
+	case "u":
+		return "update"
 	}
 	return action
 }
@@ -181,6 +184,16 @@ func run(ctx context.Context, args []string) error {
 	if action == "help" || action == "--help" || action == "-h" {
 		fmt.Println(usage)
 		return nil
+	}
+	if action == "update" {
+		if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+			fmt.Println("parley update (parley u)\nCheck prly.chat for a signed release and update this installation.")
+			return nil
+		}
+		if len(args) != 0 {
+			return usage
+		}
+		return update(ctx)
 	}
 	if action == "agent" {
 		if len(args) != 0 {

@@ -9,6 +9,10 @@ installed daemon, model integration or remote command execution. **Unaudited MVP
 
 ## Install or update
 
+Run `parley update` (or `parley u`) to install the latest signed release.
+For a first install or an upgrade from v0.6.0 or earlier, use the command
+for your platform below.
+
 macOS and Linux (requires curl and OpenSSL or LibreSSL)
 
 ```bash
@@ -23,7 +27,7 @@ irm https://prly.chat/install.ps1 | iex
 
 Quick install trusts this site to supply the script. The script verifies the
 app's signature and SHA-256 digest. To verify the installer itself before
-running it, get the v0.6.0 hash from an independent trusted source and
+running it, get the v0.7.0 hash from an independent trusted source and
 compare it with the one in the command for your platform below.
 
 macOS and Linux with installer verification
@@ -33,8 +37,8 @@ macOS and Linux with installer verification
   set -eu
   f=$(mktemp)
   trap 'rm -f "$f"' EXIT
-  curl -qfsS --max-time 30 --max-filesize 32768 https://prly.chat/dl/v0.6.0/install.sh -o "$f"
-  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = b09600b8273e2d893a09930deda4d3b6690f36f680cc044f9031893c90a62967 || exit 1
+  curl -qfsS --max-time 30 --max-filesize 32768 https://prly.chat/dl/v0.7.0/install.sh -o "$f"
+  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = 4afa789b94d426059a4ffffbc34dfbffc0fe04808da1f9fc008a9891a39a5357 || exit 1
   sh "$f"
 )
 ```
@@ -44,8 +48,8 @@ Windows PowerShell with installer verification
 ```powershell
 $f = [IO.Path]::GetTempFileName()
 try {
-  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://prly.chat/dl/v0.6.0/install.ps1 -OutFile $f
-  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne 'df201d7ef5335c38c445dc599ea27bf3907167fb5063f4fb5a636b9e28a72315') { throw 'Wrong installer' }
+  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://prly.chat/dl/v0.7.0/install.ps1 -OutFile $f
+  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '3757232b4ce2bb58268d2b59fbd02846bafb3d07a3181ca95b69cbee3b64689f') { throw 'Wrong installer' }
   & ([scriptblock]::Create([IO.File]::ReadAllText($f)))
 } finally { [IO.File]::Delete($f) }
 ```
@@ -64,9 +68,11 @@ PATH edits. The installer uses a sibling `.parley.sha256` to recognize previous 
 together. Use a trusted PATH and parent directories. The stamp alone cannot
 protect against software running as you.
 
-To update, close Parley and rerun the same install command. Check with
-`parley --version`. Both sides should update for short invitations. Older
-`room` executables are left untouched.
+Updates run only when requested. The updater verifies the signed manifest
+and binary with the built-in public key. It only replaces installer-managed
+copies. On Windows it retains one previous executable beside the new one.
+Open rooms keep running their original version. Check the next launch with
+`parley --version`. For source builds, rebuild from source.
 
 Alternatively, build from source with Go 1.27.5 or newer using
 `go build -o parley .` and run `./parley`. No runtime or installer is required.
@@ -97,9 +103,10 @@ parley j Fethi     # join as Fethi on the other computer
    Short `/j#v2.…` invites require Parley v0.5.0 or later. The client also
    accepts older `/r/<id>#v2.…` invites.
 4. Type and press Enter. ↑/↓ or PgUp/PgDn scroll, End returns to live chat,
-   Ctrl+U clears input, Ctrl+C leaves. **The creator must stay online.**
+   Ctrl+U clears input. Type `/exit` and press Enter to leave. `/quit` and
+   Ctrl+C also work. **The creator must stay online.**
 
-The shortcuts `c j a r s w` expand to `create join agent read send watch`.
+The shortcuts `c j a r s w u` expand to `create join agent read send watch update`.
 Parley asks for your name once per local profile, after the hidden invite
 prompt when joining. Choose 1–16 letters, digits, dots, dashes or underscores,
 starting with a letter or digit. The answer is saved in a private plaintext

@@ -12,6 +12,8 @@ func privateOwner(st os.FileInfo) bool {
 	return ok && info.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT == 0
 }
 
+func installOwner(st os.FileInfo) bool { return privateOwner(st) }
+
 // Win32FileAttributeData omits link count. Check the handle before allowing
 // a journal to be opened for append or torn-tail recovery.
 func singleLink(f *os.File) bool {

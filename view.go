@@ -172,7 +172,7 @@ func (m *model) sidebar(people []participant, connectionLine string, width int) 
 	if m.s.hub != nil {
 		shortcut = "  Ctrl+Y   Copy invite"
 	}
-	return append(right, m.sub(shortcut), m.sub("  Ctrl+A   Agent prompt"), m.sub("  /export  Plaintext"), m.sub("  Ctrl+C   Leave"))
+	return append(right, m.sub(shortcut), m.sub("  Ctrl+A   Agent prompt"), m.sub("  /export  Plaintext"), m.sub("  /exit    Leave"))
 }
 
 func (m *model) heading(status, connectionLine string, side int) []string {

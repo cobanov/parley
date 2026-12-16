@@ -1,4 +1,4 @@
-# Parley · v0.6.0 · protocol v2
+# Parley · v0.7.0 · protocol v2
 
 The room creator is an endpoint and must stay online. The relay pairs
 opaque byte streams. There is no durable server transcript, offline queue,
@@ -95,6 +95,18 @@ dependency, use a separately trusted installer or an independently checked
 hash with the pinned commands in the README. There is no automatic trust
 rotation, rollback protection for arbitrary old installers or independent
 security audit.
+
+`parley update` uses the embedded publisher key. It reads the version from
+`https://prly.chat/install.sh` as data and never runs that script. It checks
+the signature of the versioned manifest, its version header and the script
+digest. A newer binary must match the signed entry for the running OS and
+architecture and pass its own signature check. An older release is rejected.
+A compromised host can still withhold updates or replay the current release.
+
+The updater checks the local installer receipt and stages files on the same
+volume. Unix replaces the executable by rename. Windows renames the running
+image first and retains one previous copy with its receipt. A crash between
+renames may require a fresh install. No profile or room data is involved.
 
 ## Alternatives considered
 

@@ -231,7 +231,7 @@ func (m *model) submitInput() tea.Cmd {
 	switch text {
 	case "":
 		return nil
-	case "/quit":
+	case "/exit", "/quit":
 		return tea.Quit
 	case "/export":
 		m.input = ""

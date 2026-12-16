@@ -193,6 +193,12 @@ func TestVersionedInstallerPins(t *testing.T) {
 	for _, name := range []string{"install.sh", "install.ps1"} {
 		b, err := os.ReadFile(name)
 		must(t, err)
+		if name == "install.sh" {
+			got, err := targetVersion(b, version)
+			if err != nil || got != version {
+				t.Fatal("updater cannot discover the current release")
+			}
+		}
 		if !strings.Contains(installHelp(), fmt.Sprintf("%x", sha256.Sum256(b))) || !strings.Contains(installHelp(), "/dl/"+version+"/"+name) {
 			t.Fatalf("installer pin drift: %s", name)
 		}

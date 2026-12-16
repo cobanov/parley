@@ -136,3 +136,20 @@ func TestNamesakeLabels(t *testing.T) {
 		t.Fatal("truncation hid the tag")
 	}
 }
+
+func TestLeaveChat(t *testing.T) {
+	for _, input := range []string{"/exit", "  /exit  ", "/quit"} {
+		m := &model{input: input}
+		_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if cmd == nil || m.sending {
+			t.Fatalf("%q should leave locally", input)
+		}
+		if _, ok := cmd().(tea.QuitMsg); !ok {
+			t.Fatalf("%q did not quit", input)
+		}
+	}
+	m := &model{input: "/exit later"}
+	if m.submitInput() == nil || !m.sending {
+		t.Fatal("matched a prefix instead of an exact command")
+	}
+}
