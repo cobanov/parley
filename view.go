@@ -161,18 +161,18 @@ func (m *model) sidebar(people []participant, connectionLine string, width int) 
 			right = append(right, "  "+m.label(p.key, true, "• "+agent))
 		}
 	}
-	if len(right) > h-4 {
-		more := len(right) - (h - 5)
-		right = append(right[:h-5], m.sub(fmt.Sprintf("  + %d more", more)))
+	if len(right) > h-5 {
+		more := len(right) - (h - 6)
+		right = append(right[:h-6], m.sub(fmt.Sprintf("  + %d more", more)))
 	}
-	for len(right) < h-3 {
+	for len(right) < h-4 {
 		right = append(right, "")
 	}
 	shortcut := ""
 	if m.s.hub != nil {
 		shortcut = "  Ctrl+Y   Copy invite"
 	}
-	return append(right, m.sub(shortcut), m.sub("  /export  Plaintext"), m.sub("  Ctrl+C   Leave"))
+	return append(right, m.sub(shortcut), m.sub("  Ctrl+A   Agent prompt"), m.sub("  /export  Plaintext"), m.sub("  Ctrl+C   Leave"))
 }
 
 func (m *model) heading(status, connectionLine string, side int) []string {
@@ -210,7 +210,7 @@ func (m *model) heading(status, connectionLine string, side int) []string {
 			hint = " · Ctrl+Y copy · Tab reveal"
 		}
 		head = lip.NewStyle().Bold(true).Render("  parley  " + id)
-		head += m.sub("   " + connectionLine + " · E2EE" + hint)
+		head += m.sub("   " + connectionLine + " · E2EE" + hint + " · Ctrl+A agent")
 	}
 	if memoryOnly {
 		head = m.sub("  Memory only · ") + head

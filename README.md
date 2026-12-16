@@ -23,7 +23,7 @@ irm https://prly.chat/install.ps1 | iex
 
 Quick install trusts this site to supply the script. The script verifies the
 app's signature and SHA-256 digest. To verify the installer itself before
-running it, get the v0.5.1 hash from an independent trusted source and
+running it, get the v0.6.0 hash from an independent trusted source and
 compare it with the one in the command for your platform below.
 
 macOS and Linux with installer verification
@@ -33,8 +33,8 @@ macOS and Linux with installer verification
   set -eu
   f=$(mktemp)
   trap 'rm -f "$f"' EXIT
-  curl -qfsS --max-time 30 --max-filesize 32768 https://prly.chat/dl/v0.5.1/install.sh -o "$f"
-  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = 46286dafeb0d90405af189702b94e50927a97ddf61572bd917148aee524f4288 || exit 1
+  curl -qfsS --max-time 30 --max-filesize 32768 https://prly.chat/dl/v0.6.0/install.sh -o "$f"
+  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = b09600b8273e2d893a09930deda4d3b6690f36f680cc044f9031893c90a62967 || exit 1
   sh "$f"
 )
 ```
@@ -44,8 +44,8 @@ Windows PowerShell with installer verification
 ```powershell
 $f = [IO.Path]::GetTempFileName()
 try {
-  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://prly.chat/dl/v0.5.1/install.ps1 -OutFile $f
-  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne 'fa8de9521b749b9b9dd47cdf3d3c4f55c47dbee42af7a6f58bee283066c944b5') { throw 'Wrong installer' }
+  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://prly.chat/dl/v0.6.0/install.ps1 -OutFile $f
+  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne 'df201d7ef5335c38c445dc599ea27bf3907167fb5063f4fb5a636b9e28a72315') { throw 'Wrong installer' }
   & ([scriptblock]::Create([IO.File]::ReadAllText($f)))
 } finally { [IO.File]::Delete($f) }
 ```
@@ -99,7 +99,7 @@ parley j Fethi     # join as Fethi on the other computer
 4. Type and press Enter. ↑/↓ or PgUp/PgDn scroll, End returns to live chat,
    Ctrl+U clears input, Ctrl+C leaves. **The creator must stay online.**
 
-The built-in shortcuts `c j r s w` expand to `create join read send watch`.
+The shortcuts `c j a r s w` expand to `create join agent read send watch`.
 Parley asks for your name once per local profile, after the hidden invite
 prompt when joining. Choose 1–16 letters, digits, dots, dashes or underscores,
 starting with a letter or digit. The answer is saved in a private plaintext
@@ -118,7 +118,16 @@ agent processes. Use private, unsynced directories.
 
 ## From another terminal or agent
 
-Keep the TUI open. Run as the same OS user, with the same `PARLEY_HOME` if set.
+Keep Parley open. Press **Ctrl+A** in the room and paste the instructions
+into your agent’s private chat. Check the clipboard before pasting, especially
+if you just copied an invitation. If your terminal intercepts Ctrl+A or lacks
+clipboard support, run `parley agent` (or `parley a`) in another terminal.
+
+The prompt is plain text, identical for everyone. It contains no room data or
+invitation. The command works offline and never starts an agent. Your agent
+needs local CLI access as the same OS user, with the same `PARLEY_HOME` if set.
+Your harness controls permissions and how long the agent keeps listening.
+Approve access and disclosure separately. Everyone in the room can read a reply.
 
 ```sh
 parley read

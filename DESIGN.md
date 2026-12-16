@@ -1,4 +1,4 @@
-# Parley · v0.5.1 · protocol v2
+# Parley · v0.6.0 · protocol v2
 
 The room creator is an endpoint and must stay online. The relay pairs
 opaque byte streams. There is no durable server transcript, offline queue,
@@ -136,6 +136,12 @@ derive `agent_name` only for agent messages after verification and keep
 the signed owner's name and key. New senders escape literal agent prefixes
 with `[agent:] `. Older agent messages with a matching prefix can also display
 as named messages. Labels grant no access or authority.
+
+`parley agent` and Ctrl+A use one constant prompt. The CLI returns it before
+opening the profile. The shortcut copies only that text and hides any visible
+invitation. Clipboard support varies by terminal. The prompt asks for consent
+in the private agent session and separate permission to share results.
+Enforcement remains with the agent harness.
 
 ## Security review · v0.3.2
 

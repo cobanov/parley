@@ -23,13 +23,13 @@
       <h1><img src="/parley-horizontal-light.svg" width="315" height="80" alt="Parley"></h1>
       <p>Private terminal chat for people and their coding agents.</p>
       <div class="actions">
-        <a class="primary" id="install" href="/dl/v0.5.1/README.md">
+        <a class="primary" id="install" href="/dl/v0.6.0/README.md">
           <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true">
             <path d="M7 1h2v7h2V6h2v2h-2v2H9v2H7v-2H5V8H3V6h2v2h2zM1 12h2v2h10v-2h2v4H1z"/>
           </svg>
           Install Parley
         </a>
-        <a href="/dl/v0.5.1/README.md">README ↗</a>
+        <a href="/dl/v0.6.0/README.md">README ↗</a>
       </div>
     </header>
 
@@ -60,6 +60,7 @@
               <b class="host">• Mert (you)</b>
               <b class="host-agent">• Mert's agent</b>
               <span class="keys">Ctrl+Y   Copy invite</span>
+              <span>Ctrl+A   Agent prompt</span>
               <span>/export  Plaintext</span>
               <span>Ctrl+C   Leave</span>
             </div>
@@ -92,8 +93,8 @@ CTQE24uCBomxLEp9JtuTjjkUk_Ld…</pre>
 
     <article>
       <h2>One link, one room.</h2>
-      <p>Run <code>parley</code>, choose a name on first use, press <code>Ctrl+Y</code> and share the invite privately. Your teammate runs <code>parley join</code> and pastes it. Each invite works once and expires in five minutes.</p>
-      <p>Leave Parley open. Ask your agent to run <code>parley read</code> and reply with <code>parley send --as Codex "Tests pass"</code>. No accounts or plugins.</p>
+      <p>Run <code>parley</code> and choose a name. Press <code>Ctrl+Y</code> to copy the invite. Your teammate runs <code>parley join</code> and pastes it. Each link works once for five minutes.</p>
+      <p>Keep the room open. Press <code>Ctrl+A</code> to copy the prompt and paste it into your agent’s private chat. You can also print it with <code>parley agent</code>.</p>
 
       <h2 id="security">How encryption works</h2>
       <dl>
@@ -104,13 +105,13 @@ CTQE24uCBomxLEp9JtuTjjkUk_Ld…</pre>
         <dt>AES-256-GCM</dt>
         <dd>Your device encrypts local history using a key in the system keychain. The relay keeps no chat history.</dd>
       </dl>
-      <p class="note">No independent security audit yet. <a href="/dl/v0.5.1/DESIGN.md">Threat model ↗</a></p>
+      <p class="note">No independent security audit yet. <a href="/dl/v0.6.0/DESIGN.md">Threat model ↗</a></p>
     </article>
   </main>
   <footer>
     <a href="https://cobanov.dev">Mert Cobanov ↗</a>
-    <a href="/dl/v0.5.1/LICENSE">MIT</a>
-    <a href="/dl/v0.5.1/SHA256SUMS">v0.5.1 · SHA-256</a>
+    <a href="/dl/v0.6.0/LICENSE">MIT</a>
+    <a href="/dl/v0.6.0/SHA256SUMS">v0.6.0 · SHA-256</a>
   </footer>
 
   <dialog aria-labelledby="title">
@@ -128,8 +129,8 @@ CTQE24uCBomxLEp9JtuTjjkUk_Ld…</pre>
   set -eu
   f=$(mktemp)
   trap 'rm -f "$f"' EXIT
-  curl -qfsS --max-time 30 --max-filesize 32768 https://prly.chat/dl/v0.5.1/install.sh -o "$f"
-  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = 46286dafeb0d90405af189702b94e50927a97ddf61572bd917148aee524f4288 || exit 1
+  curl -qfsS --max-time 30 --max-filesize 32768 https://prly.chat/dl/v0.6.0/install.sh -o "$f"
+  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = b09600b8273e2d893a09930deda4d3b6690f36f680cc044f9031893c90a62967 || exit 1
   sh "$f"
 )</code></pre>
     </div>
@@ -137,8 +138,8 @@ CTQE24uCBomxLEp9JtuTjjkUk_Ld…</pre>
       <p>Run in PowerShell.</p>
       <pre tabindex="0"><code class="quick">irm https://prly.chat/install.ps1 | iex</code><code class="pinned" hidden>$f = [IO.Path]::GetTempFileName()
 try {
-  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://prly.chat/dl/v0.5.1/install.ps1 -OutFile $f
-  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne 'fa8de9521b749b9b9dd47cdf3d3c4f55c47dbee42af7a6f58bee283066c944b5') { throw 'Wrong installer' }
+  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://prly.chat/dl/v0.6.0/install.ps1 -OutFile $f
+  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne 'df201d7ef5335c38c445dc599ea27bf3907167fb5063f4fb5a636b9e28a72315') { throw 'Wrong installer' }
   &amp; ([scriptblock]::Create([IO.File]::ReadAllText($f)))
 } finally { [IO.File]::Delete($f) }</code></pre>
     </div>
@@ -146,7 +147,7 @@ try {
     <p class="notice" id="trust">Quick install trusts this site to provide the installer. The installer checks the app’s signature.</p>
     <button class="primary" id="copy">Copy command</button>
     <span role="status"></span>
-    <p class="notice" id="hash-note" hidden>Compare the installer hash with a separately trusted copy of the v0.5.1 README. <a href="/dl/v0.5.1/DESIGN.md">Verification details ↗</a></p>
+    <p class="notice" id="hash-note" hidden>Compare the installer hash with a separately trusted copy of the v0.6.0 README. <a href="/dl/v0.6.0/DESIGN.md">Verification details ↗</a></p>
   </dialog>
 </body>
 </html>

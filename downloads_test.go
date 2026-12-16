@@ -15,7 +15,7 @@ func TestHostedDefaultAndAliases(t *testing.T) {
 	if i.host != "prly.chat" || i.pin != "" {
 		t.Fatal("expected public relay")
 	}
-	for arg, want := range map[string]string{"c": "create", "j": "join", "r": "read", "s": "send", "w": "watch", "join": "join", "hello": "hello"} {
+	for arg, want := range map[string]string{"c": "create", "j": "join", "a": "agent", "r": "read", "s": "send", "w": "watch", "join": "join", "hello": "hello"} {
 		if expand(arg) != want {
 			t.Fatal(arg)
 		}

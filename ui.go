@@ -12,19 +12,19 @@ import (
 )
 
 type refreshed struct{}
-type copied struct{ err error }
+type copied string
 type sent struct{ err error }
 type hide time.Time
 type model struct {
-	s                    *session
-	w, h, scroll, anchor int
-	dark, sending        bool
-	input, note          string
-	reveal               time.Time
-	shown                invite
-	colors               map[string]int
-	tags                 nameTags
-	indexed              int
+	s                      *session
+	w, h, scroll, anchor   int
+	dark, sending, copying bool
+	input, note            string
+	reveal                 time.Time
+	shown                  invite
+	colors                 map[string]int
+	tags                   nameTags
+	indexed                int
 }
 
 func (m *model) listen() tea.Cmd {
@@ -91,11 +91,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.listen()
 		}
 	case copied:
-		if v.err == nil {
-			m.note = "Invitation copied · clear your clipboard"
-		} else {
-			m.note = "Copy failed · Tab to reveal"
-		}
+		m.copying = false
+		m.note = string(v)
 	case sent:
 		m.sending = false
 		if v.err != nil {
@@ -132,6 +129,9 @@ func (m *model) handleKey(key tea.KeyPressMsg) tea.Cmd {
 			return m.show()
 		}
 		m.reveal = time.Time{}
+	case "ctrl+a":
+		m.scroll = 0
+		return m.copyText(agentPrompt)
 	case "ctrl+y":
 		return m.copyInvitation()
 	case "esc":
@@ -186,20 +186,39 @@ func (m *model) copyInvitation() tea.Cmd {
 		m.note = "Only the creator can issue invitations"
 		return nil
 	}
+	return m.copyText(m.s.hub.invitation(false).link())
+}
+
+func (m *model) copyText(text string) tea.Cmd {
 	m.reveal = time.Time{}
-	link := m.s.hub.invitation(false).link()
+	if m.copying {
+		m.note = "Clipboard busy · try again"
+		return nil
+	}
+	success := "Invitation copied · clear your clipboard"
+	failure := "Copy failed · Tab to reveal"
+	m.note = "Copy requested · requires OSC 52 · clear your clipboard"
+	if text == agentPrompt {
+		success = "Agent prompt copied · paste into your agent"
+		failure = "Copy failed · run parley agent"
+		m.note = "Check clipboard · or run parley agent"
+	}
 	if runtime.GOOS != "darwin" {
-		m.note = "Copy requested · requires OSC 52 · clear your clipboard"
-		return tea.SetClipboard(link)
+		return tea.SetClipboard(text)
 	}
 
-	// Pass the invitation on stdin so it never appears in process arguments.
+	// Serialize clipboard writes so an invitation cannot overwrite a newer prompt.
+	m.copying = true
+	m.note = "Copying…"
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "/usr/bin/pbcopy")
-		cmd.Stdin = strings.NewReader(link)
-		return copied{cmd.Run()}
+		cmd.Stdin = strings.NewReader(text)
+		if cmd.Run() != nil {
+			return copied(failure)
+		}
+		return copied(success)
 	}
 }
 

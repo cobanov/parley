@@ -18,7 +18,7 @@ var readme string
 func installHelp() string {
 	_, section, _ := strings.Cut(readme, "## Install or update\n")
 	help, _, _ := strings.Cut(section, "Each installer pins")
-	return "Parley · encrypted terminal chat\n" + help + "  parley c Mert   create\n  parley j Fethi  join\n  parley --help\n"
+	return "Parley · encrypted terminal chat\n" + help + "  parley c Mert   create\n  parley j Fethi  join\n  parley agent     print agent prompt\n  parley --help\n"
 }
 
 // Only a standalone, explicitly configured relay serves public releases.
