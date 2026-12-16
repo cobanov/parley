@@ -57,7 +57,7 @@ func downloads(next http.Handler, dir string) http.Handler {
 		path := r.URL.Path
 		id, roomPath := strings.CutPrefix(path, "/r/")
 		upgrade := r.Header.Get("Upgrade") != "" || r.Header.Get("Room-Version") != ""
-		if (r.Method != "GET" && r.Method != "HEAD") || (roomPath && (upgrade || !validID(id))) {
+		if (r.Method != "GET" && r.Method != "HEAD") || upgrade || (roomPath && !validID(id)) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -74,7 +74,7 @@ func downloads(next http.Handler, dir string) http.Handler {
 		switch {
 		case path == "/":
 			name = "index.html"
-		case roomPath:
+		case path == "/j", roomPath:
 			// Same instructions for every ID, without consulting the relay.
 			name, media = "join.html", siteFiles["/"]
 			w.Header().Set("X-Robots-Tag", "noindex, nofollow")

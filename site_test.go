@@ -84,11 +84,12 @@ func TestInvitationPage(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	w := request("GET", path, http.Header{"Accept": {"text/html"}})
+	w := request("GET", "/j", http.Header{"Accept": {"text/html"}})
 	page := w.Body.String()
 	if w.Code != 200 || w.Header().Get("Content-Type") != siteFiles["/"] ||
 		!strings.Contains(page, "<code>parley join</code>") || strings.Contains(page, "<script") ||
-		strings.Contains(page, path[3:]) || page != request("GET", "/r/"+strings.Repeat("f", 32), nil).Body.String() {
+		strings.Contains(page, path[3:]) || page != request("GET", path, nil).Body.String() ||
+		page != request("GET", "/r/"+strings.Repeat("f", 32), nil).Body.String() {
 		t.Fatal("expected the same static instructions for every room")
 	}
 	policy := w.Header().Get("Content-Security-Policy")
@@ -97,8 +98,10 @@ func TestInvitationPage(t *testing.T) {
 		w.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
 		t.Fatal("unsafe invitation headers")
 	}
-	if request("HEAD", path, nil).Code != 200 || request("GET", path+"?invite=test", nil).Code != 404 {
-		t.Error("unexpected invitation route")
+	for _, url := range []string{"/j", path} {
+		if request("HEAD", url, nil).Code != 200 || request("GET", url+"?invite=test", nil).Code != 404 {
+			t.Error("unexpected invitation route")
+		}
 	}
 	if request("GET", path, http.Header{"Upgrade": {"websocket"}}).Code != http.StatusTeapot ||
 		request("GET", path, http.Header{"Room-Version": {"2"}}).Code != http.StatusTeapot ||

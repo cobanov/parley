@@ -93,6 +93,8 @@ parley j Fethi     # join as Fethi on the other computer
    prompt and press Enter. Never put the link in a shell command. Copy it
    directly from the private message to avoid browser history. Opening a
    hosted link shows instructions and does not redeem the invitation.
+   Short `/j#v2.…` invites require an updated guest. The new client also
+   accepts older `/r/<id>#v2.…` invites.
 4. Type and press Enter. ↑/↓ or PgUp/PgDn scroll, End returns to live chat,
    Ctrl+U clears input, Ctrl+C leaves. **The creator must stay online.**
 

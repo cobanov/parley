@@ -40,6 +40,6 @@ is no chat connection, key, invitation or model call in the browser.
 Copy the contents of site/public into PARLEY_DOWNLOADS alongside the
 installers. Keep signed releases intact. Only the listed paths are served.
 The root returns HTML for browsers and installation help for plain curl.
-Browser visits to /r/<id> show join.html without using the invitation.
+Browser visits to /j and legacy /r/<id> show join.html without using the invitation.
 No separate web process is needed. At release time update the versioned
 links and both pinned commands together with README.md.

@@ -15,8 +15,10 @@ remain stable. The release key is unchanged.
 1. The creator generates a temporary TLS identity and a separate random
    256-bit ticket. A link fragment contains the v2 tag, ticket, SHA-256 pin
    of the creator's certificate and, for LAN mode, a separate outer pin.
-   The public room ID commits to the creator pin. The HTTPS URL is parsed
-   locally. Only a clean WSS path and separate routing values go to the relay.
+   Both clients compute the same public room ID from the creator pin.
+   The shared path is always `/j`. Only the WebSocket connection needs
+   `/r/<id>` and the routing headers. Legacy links with that path are
+   accepted only when the supplied ID matches the computed one.
 2. Two WebSockets form a virtual stream. The creator supplies an outbound
    socket for each participant, including its own local chat client. The
    hosted service and Cloudflare can observe IPs, timing, sizes, public IDs,
@@ -157,7 +159,7 @@ admission quota. HTTP paths are exact, responses default to no-store and
 only versioned downloads are cached. There are no browser sessions, remote
 URL fetches by the server, uploads, databases or built-in model calls.
 An ordinary browser visit to a hosted room URL serves identical, script-free
-instructions for every valid ID. It never looks up a room or redeems a ticket.
+instructions for all invites. It never looks up a room or redeems a ticket.
 The browser can save the full link in history. A compromised website could
 read the fragment, so copy invitations directly to the terminal prompt.
 Self-hosting and LAN use allow a client to connect to a host named by the

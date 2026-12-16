@@ -167,9 +167,14 @@ func (m *model) heading(status, connectionLine string, side int) []string {
 		title := lip.NewStyle().Bold(true).Render("Parley · " + id + " · Invitation")
 		rows := []string{"  " + title + m.sub("   Ctrl+Y copy · Tab hide")}
 		url := m.shown.link()
+		// Let a complete link fit on one line before wrapping it.
+		pad := "  "
+		if len(url) <= m.w {
+			pad = pad[:min(len(pad), m.w-len(url))]
+		}
 		for len(url) > 0 {
-			n := min(m.w-4, len(url))
-			rows = append(rows, "  "+url[:n])
+			n := min(m.w-len(pad), len(url))
+			rows = append(rows, pad+url[:n])
 			url = url[n:]
 		}
 		return append(rows, m.sub("  One use · 5 min · Ctrl+N replaces link.  "+connectionLine+" · E2EE"), "")

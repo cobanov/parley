@@ -1,3 +1,4 @@
 User-agent: *
+Disallow: /j
 Disallow: /r/
 Sitemap: https://parley.cobanov.dev/sitemap.xml

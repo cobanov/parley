@@ -33,7 +33,7 @@ var badFrame = errors.New("invalid frame")
 var hostLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`).MatchString
 var validID = regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString
 var validName = regexp.MustCompile(`^[\pL\pN][\pL\pN._-]{0,15}$`).MatchString
-var linkPattern = regexp.MustCompile(`(?i)(?:/r/[a-f0-9]{32}#(?:v2\.)?|#?v2\.)[a-z0-9_-]{43}(\.[a-z0-9_-]{43}){0,2}`)
+var linkPattern = regexp.MustCompile(`(?i)(?:/(?:j|r/[a-f0-9]{32})#(?:v2\.)?|#?v2\.)[a-z0-9_-]{43}(\.[a-z0-9_-]{43}){0,2}`)
 
 func equal(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
@@ -46,8 +46,11 @@ type invite struct {
 	owner                           *tls.Certificate
 }
 
-func (i invite) link() string {
-	s := "https://" + i.host + "/r/" + i.id + "#v2." + i.secret + "." + i.identity
+// The guest derives the room ID from the creator pin before dialing.
+func (i invite) link() string { return i.linkAt("/j") }
+
+func (i invite) linkAt(path string) string {
+	s := "https://" + i.host + path + "#v2." + i.secret + "." + i.identity
 	if i.pin != "" {
 		s += "." + i.pin
 	}
@@ -84,7 +87,7 @@ func parseInvite(s string) (invite, error) {
 		return invite{}, badInvite
 	}
 	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" || !strings.HasPrefix(u.Path, "/r/") {
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" || !validHost(u) {
 		return invite{}, badInvite
 	}
 	parts := strings.Split(u.Fragment, ".")
@@ -93,21 +96,18 @@ func parseInvite(s string) (invite, error) {
 	}
 	i := invite{
 		host:     u.Host,
-		id:       strings.TrimPrefix(u.Path, "/r/"),
+		id:       roomID(parts[2]),
 		secret:   parts[1],
 		identity: parts[2],
 	}
 	if len(parts) == 4 {
 		i.pin = parts[3]
 	}
-	if !validHost(u) || !validID(i.id) || !validKey(i.secret) || !validKey(i.identity) {
+	if !validKey(i.secret) || !validKey(i.identity) || (i.pin != "" && !validKey(i.pin)) {
 		return invite{}, badInvite
 	}
-	if i.id != roomID(i.identity) || (i.pin != "" && !validKey(i.pin)) {
-		return invite{}, badInvite
-	}
-	// Only accept the spelling emitted by link, including an exact URL fragment.
-	if i.link() != s {
+	// Require an exact URL, including the derived ID in pre-0.5 links.
+	if s != i.link() && s != i.linkAt("/r/"+i.id) {
 		return invite{}, badInvite
 	}
 	return i, nil

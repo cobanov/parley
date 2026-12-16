@@ -69,13 +69,15 @@ func TestTwoClientsTwoAgentsAndWatch(t *testing.T) {
 	dirA, dirB := t.TempDir(), t.TempDir()
 	a, _ := participantAt(t, dirA, i, "Mert", true)
 	// Viewing instructions must leave the one-use ticket available to the CLI.
-	page, err := client(i.pin).Get("https://" + i.host + "/r/" + i.id)
+	page, err := client(i.pin).Get("https://" + i.host + "/j")
 	must(t, err)
 	page.Body.Close()
 	if page.StatusCode != http.StatusOK {
 		t.Fatal("missing invitation instructions")
 	}
-	b, _ := participantAt(t, dirB, i, "Fethi", false)
+	guest, err := parseInvite(a.hub.invitation(false).link())
+	must(t, err)
+	b, _ := participantAt(t, dirB, guest, "Fethi", false)
 	ctx := t.Context()
 	desc, err := os.ReadFile(filepath.Join(dirA, "active.json"))
 	must(t, err)

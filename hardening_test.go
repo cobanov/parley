@@ -173,7 +173,7 @@ func TestInvitationPrivacy(t *testing.T) {
 	i := invitation(t)
 	other := invitation(t)
 	fragment := strings.Split(other.link(), "#")[1]
-	for _, text := range []string{other.link(), "#" + fragment, fragment} {
+	for _, text := range []string{other.link(), other.linkAt("/r/" + other.id), "#" + fragment, fragment} {
 		if strings.Contains(i.safe(text), other.secret) {
 			t.Error("fragment retained")
 		}

@@ -28,15 +28,34 @@ func invitation(t *testing.T) invite {
 func TestInvitation(t *testing.T) {
 	i := invitation(t)
 	i.owner = nil
-	if got, err := parseInvite(i.link()); err != nil || got != i {
-		t.Fatal("link roundtrip")
+	if i.link() != "https://room.example/j#v2."+i.secret+"."+i.identity {
+		t.Fatal("expected a shared path and the full v2 fragment")
+	}
+	legacy := "https://room.example/r/" + i.id + "#v2." + i.secret + "." + i.identity
+	for _, link := range []string{i.link(), legacy} {
+		if got, err := parseInvite(link); err != nil || got != i {
+			t.Fatal("invitation changed room or credentials")
+		}
+	}
+	lan := i
+	lan.pin = b64.EncodeToString(random(32))
+	for _, link := range []string{lan.link(), legacy + "." + lan.pin} {
+		if got, err := parseInvite(link); err != nil || got != lan {
+			t.Fatal("LAN invitation lost its relay pin")
+		}
 	}
 	for _, bad := range []string{
 		i.link() + "#", i.link() + "\n", strings.Replace(i.link(), "https:", "http:", 1),
-		strings.Replace(i.link(), i.identity, b64.EncodeToString(random(32)), 1),
+		strings.Replace(legacy, i.identity, b64.EncodeToString(random(32)), 1),
+		strings.Replace(i.link(), "/j#", "/%6a#", 1),
+		strings.Replace(i.link(), "/j#", "/j/#", 1),
+		strings.Replace(i.link(), "/j#", "/r/#", 1),
+		strings.Replace(i.link(), "#v2.", "#v3.", 1),
+		strings.Replace(i.link(), "#v2.", "#v2%2E", 1),
+		i.link()[:len(i.link())-1],
 		strings.Replace(i.link(), i.host, "evil@"+i.host, 1),
 		strings.Replace(i.link(), "#", "?debug=true#", 1),
-		strings.Replace(i.link(), i.id, "../shared", 1), i.link() + ".abc",
+		strings.Replace(legacy, i.id, "../shared", 1), i.link() + ".abc",
 	} {
 		if _, err := parseInvite(bad); err != badInvite {
 			t.Fatal("ambiguous invitation accepted")
@@ -152,9 +171,15 @@ func TestJournalExportForget(t *testing.T) {
 func FuzzInvitation(f *testing.F) {
 	i, _ := newInvite("localhost:1789", "")
 	f.Add(i.link())
+	f.Add(i.linkAt("/r/" + i.id))
 	f.Add("https://invalid/r/")
 	f.Fuzz(func(t *testing.T, s string) {
-		if i, err := parseInvite(s); err == nil && i.link() != s {
+		i, err := parseInvite(s)
+		if err != nil {
+			return
+		}
+		legacy := strings.Replace(i.link(), "/j#", "/r/"+i.id+"#", 1)
+		if s != i.link() && s != legacy {
 			t.Fatal("non-canonical input")
 		}
 	})

@@ -52,3 +52,14 @@ func TestTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestHostedInvitationFitsOneLine(t *testing.T) {
+	i, err := newInvite(publicRelay, "")
+	must(t, err)
+	c := newCodec(i, "Host")
+	m := &model{s: &session{c: c, hub: newCoordinator(c)}, w: 120, h: 18, colors: map[string]int{}}
+	m.show()
+	if !strings.Contains(ansi.Strip(m.View().Content), i.link()) {
+		t.Fatal("hosted invitation wrapped or clipped at 120 columns")
+	}
+}
