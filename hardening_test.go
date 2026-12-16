@@ -133,8 +133,17 @@ func TestSecurityHeadersAndBootstrap(t *testing.T) {
 				t.Errorf("missing %s on %s", name, p)
 			}
 		}
-		if strings.Contains(w.Body.String(), " | sh") || strings.Contains(w.Body.String(), " | iex") {
-			t.Error("unverified remote execution")
+		help := w.Body.String()
+		if p == "/" {
+			// Only the documented quick install may pipe a download into a shell.
+			const quick = "\ncurl -qfsS https://parley.cobanov.dev/install.sh | sh\n"
+			if !strings.Contains(help, quick) || !strings.Contains(help, "Quick install trusts this site") {
+				t.Error("missing quick install or trust warning")
+			}
+			help = strings.Replace(help, quick, "", 1)
+		}
+		if strings.Contains(help, " | sh") || strings.Contains(help, " | iex") {
+			t.Error("unexpected remote execution command")
 		}
 	}
 }

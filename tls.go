@@ -84,7 +84,7 @@ func client(pin string) *http.Client {
 	}
 }
 
-// Only the optional landing page allows same-origin assets. Room traffic never does.
+// Only the optional website allows same-origin assets.
 const defaultCSP = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 
 func secureHTTP(next http.Handler) http.Handler {

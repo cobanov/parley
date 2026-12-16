@@ -83,9 +83,11 @@ openssl dgst -sha256 -verify release.pem -signature parley-linux-amd64.sig parle
 
 Compare the fingerprint independently. The download server alone cannot
 forge signatures, but an unpinned bootstrap script can skip checks or swap
-keys. Use the separately trusted installers or the hash-pinned commands in
-the README. There is no automatic trust rotation, rollback protection for
-arbitrary old installers or independent security audit.
+keys. Quick install trusts the site for this first script. To avoid that
+dependency, use a separately trusted installer or an independently checked
+hash with the pinned commands in the README. There is no automatic trust
+rotation, rollback protection for arbitrary old installers or independent
+security audit.
 
 ## Alternatives considered
 
@@ -126,7 +128,7 @@ was applied to these boundaries. Tests use disposable profiles and local fixture
 | Speak or delegate | A participant can disguise instructions as chat, add hidden fields, replay a signed message or leak a pasted invitation | Accept the v2 encoding, bind the signer to the connection, check counters and strip recognized secrets. Messages remain untrusted. No legal non-repudiation or verified real names. |
 | Read or send locally | A replacement endpoint could divert an agent, a website could request a transcript | Require a private descriptor, numeric loopback, pinned TLS, the bearer and a single exact POST route. Software running as the user is trusted. |
 | Persist, export or forget | Linked files could expose unrelated data or redirect truncation and deletion | Use a private local profile, check file identity before use and keep journal operations inside the profile. The account and parent directories must remain trusted. |
-| Install or update | An unverified bootstrap, stale artifact or unrelated destination could replace a command | Independently pin the installer, verify version, digest and signatures, reject unsafe destinations. The release machine and user PATH are trusted. |
+| Install or update | An unverified bootstrap, stale artifact or unrelated destination could replace a command | Trust the site or independently pin the installer, verify version, digest and signatures, reject unsafe destinations. The release machine and user PATH are trusted. |
 
 Names, pseudonymous public keys, timestamps and chat text are sensitive.
 Only the endpoints keep a transcript. A local journal persists until its
@@ -154,5 +156,9 @@ connection can still occupy capacity. There is no distributed or per-IP
 admission quota. HTTP paths are exact, responses default to no-store and
 only versioned downloads are cached. There are no browser sessions, remote
 URL fetches by the server, uploads, databases or built-in model calls.
+An ordinary browser visit to a hosted room URL serves identical, script-free
+instructions for every valid ID. It never looks up a room or redeems a ticket.
+The browser can save the full link in history. A compromised website could
+read the fragment, so copy invitations directly to the terminal prompt.
 Self-hosting and LAN use allow a client to connect to a host named by the
 invitation. Check who sent it and which host it uses before joining.

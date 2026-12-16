@@ -9,15 +9,18 @@ installed daemon, model integration or remote command execution. **Unaudited MVP
 
 ## Install or update
 
-Parley v0.4.0 is the new name for `room`. It speaks the same protocol as
-`room` v0.3.x. Close the previous session before switching. The new command
-is `parley`. Installing it leaves any existing `room` executable untouched.
+macOS and Linux (requires curl and OpenSSL or LibreSSL)
 
-Use a trusted copy of this release's installer. These commands additionally
-pin the installer itself to v0.4.0. Obtain the hashes independently of the
-download server.
+```bash
+curl -qfsS https://parley.cobanov.dev/install.sh | sh
+```
 
-macOS and Linux (requires curl and OpenSSL or LibreSSL at install time)
+Quick install trusts this site to supply the script. The script verifies the
+app's signature and SHA-256 digest. To verify the installer itself before
+running it, get the v0.4.0 hash from an independent trusted source and
+compare it with the one in the command below.
+
+macOS and Linux with installer verification
 
 ```sh
 (
@@ -30,7 +33,7 @@ macOS and Linux (requires curl and OpenSSL or LibreSSL at install time)
 )
 ```
 
-Windows PowerShell
+Windows PowerShell with installer verification
 
 ```powershell
 $f = [IO.Path]::GetTempFileName()
@@ -41,10 +44,10 @@ try {
 } finally { [IO.File]::Delete($f) }
 ```
 
-Never pipe an unverified installer to your shell. Each installer pins the
-publisher key and verifies an RSA-3072/SHA-256 signature on the versioned
-manifest and on the exact executable before running it. These are detached
-signatures. There is no Apple notarization or Windows Authenticode signature.
+Each installer pins the publisher key and verifies an RSA-3072/SHA-256
+signature on the versioned manifest and on the executable before running it.
+These are detached signatures. There is no Apple notarization or Windows
+Authenticode signature.
 
 The installer uses a user directory without sudo. On Unix it prefers
 `~/.local/bin` or an existing `~/bin` on PATH. If needed it adds a PATH line
@@ -54,6 +57,10 @@ Set `INSTALL_DIR` to a private absolute directory on a local drive to skip
 PATH edits. The installer uses a sibling `.parley.sha256` to recognize previous installs. Keep both files
 together. Use a trusted PATH and parent directories. The stamp alone cannot
 protect against software running as you.
+
+Parley v0.4.0 is the new name for `room`. It speaks the same protocol as
+`room` v0.3.x. Close the previous session before switching. The new command
+is `parley`. Installing it leaves any existing `room` executable untouched.
 
 Alternatively, build from source with Go 1.27.5 or newer using
 `go build -o parley .` and run `./parley`. No runtime or installer is required.
@@ -76,8 +83,10 @@ parley j Fethi     # join as Fethi on the other computer
    after use. Ctrl+N invalidates a pending link and replaces it. Ctrl+Y copies
    it while visible (macOS pasteboard or OSC 52 on supported terminals).
    The link hides after 30 seconds or when typing. Clear clipboard history.
-3. The other person runs `parley j`, pastes at the hidden prompt and hits
-   Enter. Never open the URL in a browser or pass it as a shell argument.
+3. Run `parley join` (or `parley j`), paste the full link at the hidden
+   prompt and press Enter. Never put the link in a shell command. Copy it
+   directly from the private message to avoid browser history. Opening a
+   hosted link shows instructions and does not redeem the invitation.
 4. Type and press Enter. ↑/↓ or PgUp/PgDn scroll, End returns to live chat,
    Ctrl+U clears input, Ctrl+C leaves. **The creator must stay online.**
 

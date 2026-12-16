@@ -169,7 +169,11 @@ body:has(dialog[open]) { overflow: hidden }
 .platforms { gap: 20px; border-bottom: 1px solid var(--rule); margin: 20px 0 }
 .platforms button { font-size: 15px; color: var(--muted); padding: 8px 0; border-bottom: 2px solid transparent }
 .platforms [aria-pressed=true] { color: var(--accent); border-color: currentColor }
-dialog p { font-size: 14px }
+dialog p, dialog label { font-size: 14px }
+dialog label { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; cursor: pointer }
+#verify { accent-color: var(--accent) }
+#quick { white-space: pre-wrap; overflow-wrap: anywhere }
+#trust { margin: 0 0 16px }
 pre { padding: 16px; background: var(--panel); border-radius: 0; font-size: 13px; overflow: auto; margin: 16px 0; tab-size: 2 }
 .notice { margin-top: 20px; color: var(--muted); font-size: 13px }
 [role=status] { font-size: 14px; color: var(--accent) }
@@ -212,3 +216,10 @@ pre { padding: 16px; background: var(--panel); border-radius: 0; font-size: 13px
   .title h2 { font-size: 21px }
   dialog [role=status] { display: block; padding-top: 4px }
 }
+
+.join { width: min(100% - 40px, 510px); margin: clamp(40px, 12vh, 120px) auto }
+.join h1 { margin: 32px 0 16px; font-size: clamp(21px, 5vw, 28px); line-height: 1.25; letter-spacing: -.04em }
+.join pre { font-size: 18px; font-weight: 550; color: var(--accent); user-select: all }
+.join .expiry { margin: 24px 0; padding-top: 20px; border-top: 1px dashed var(--rule); font-size: 14px; color: var(--muted) }
+.join kbd { font: inherit; white-space: nowrap }
+.join a { color: var(--accent); font-weight: 550 }

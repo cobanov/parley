@@ -10,15 +10,14 @@ import (
 	"time"
 )
 
-// Keep the versioned commands and independent pinning warning identical to
-// the signed README. No script text comes from an HTTP request.
+// Keep the quick and hash-pinned commands in sync with the README.
 //
 //go:embed README.md
 var readme string
 
 func installHelp() string {
 	_, section, _ := strings.Cut(readme, "## Install or update\n")
-	help, _, _ := strings.Cut(section, "Never pipe")
+	help, _, _ := strings.Cut(section, "Each installer pins")
 	return "Parley · encrypted terminal chat\n" + help + "  parley c Mert   create\n  parley j Fethi  join\n  parley --help\n"
 }
 
@@ -31,8 +30,7 @@ var releaseFile = regexp.MustCompile(
 		`(parley|room)-(darwin|linux|windows)-(amd64|arm64)(\.exe)?(\.sig)?)$`,
 )
 
-// The website is optional and has a fixed set of files. Room and download
-// URLs never use the HTML handler, even when opened in a browser.
+// Only these static assets are served by their public filename.
 var siteFiles = map[string]string{
 	"/":                            "text/html; charset=utf-8",
 	"/style.css":                   "text/css; charset=utf-8",
@@ -57,7 +55,9 @@ func downloads(next http.Handler, dir string) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		if (r.Method != "GET" && r.Method != "HEAD") || strings.HasPrefix(path, "/r/") {
+		id, roomPath := strings.CutPrefix(path, "/r/")
+		upgrade := r.Header.Get("Upgrade") != "" || r.Header.Get("Room-Version") != ""
+		if (r.Method != "GET" && r.Method != "HEAD") || (roomPath && (upgrade || !validID(id))) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -74,6 +74,10 @@ func downloads(next http.Handler, dir string) http.Handler {
 		switch {
 		case path == "/":
 			name = "index.html"
+		case roomPath:
+			// Same instructions for every ID, without consulting the relay.
+			name, media = "join.html", siteFiles["/"]
+			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		case media != "", path == "/install.sh", path == "/install.ps1":
 		default:
 			if !releaseFile.MatchString(path) {
@@ -102,12 +106,15 @@ func downloads(next http.Handler, dir string) http.Handler {
 		}
 		if media != "" {
 			w.Header().Set("Content-Type", media)
-			// Keep proxies from injecting analytics into the landing page.
+			// Keep proxies from injecting analytics into the site.
 			w.Header().Set("Cache-Control", "no-store, no-transform")
 		}
-		if path == "/" {
-			const assets = "; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'"
-			w.Header().Set("Content-Security-Policy", defaultCSP+assets)
+		if media == siteFiles["/"] {
+			policy := defaultCSP + "; style-src 'self'; img-src 'self'; font-src 'self'"
+			if path == "/" {
+				policy += "; script-src 'self'"
+			}
+			w.Header().Set("Content-Security-Policy", policy)
 		}
 		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute))
 		http.ServeContent(w, r, st.Name(), st.ModTime(), f)

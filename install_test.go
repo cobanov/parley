@@ -44,7 +44,8 @@ esac
 	must(t, err)
 	script, err := os.ReadFile("install.sh")
 	must(t, err)
-	write("test.sh", strings.Replace(string(script), string(pin), string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public})), 1))
+	installer := strings.Replace(string(script), string(pin), string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public})), 1)
+	write("test.sh", installer)
 	sign := func(name string) {
 		b, err := os.ReadFile(filepath.Join(dir, name))
 		must(t, err)
@@ -59,11 +60,15 @@ esac
 	install := func(sum string, pass bool) {
 		write("manifest", fmt.Sprintf("# parley %s\n%s  parley-%s-%s\n", version, sum, runtime.GOOS, runtime.GOARCH))
 		sign("manifest")
-		cmd := exec.Command("sh", filepath.Join(dir, "test.sh"))
-		cmd.Env = []string{"HOME=" + dir, "PATH=" + dir + ":/usr/bin:/bin", "SHELL=/bin/zsh"}
-		out, err := cmd.CombinedOutput()
-		if (err == nil) != pass {
-			t.Fatalf("install: %v %s", err, out)
+		quick := exec.Command("sh")
+		quick.Stdin = strings.NewReader(installer)
+		pinned := exec.Command("sh", filepath.Join(dir, "test.sh"))
+		for _, cmd := range []*exec.Cmd{quick, pinned} {
+			cmd.Env = []string{"HOME=" + dir, "PATH=" + dir + ":/usr/bin:/bin", "SHELL=/bin/zsh"}
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != pass {
+				t.Fatalf("install via %v: %v %s", cmd.Args, err, out)
+			}
 		}
 	}
 	write("fixture.sig", "forged")

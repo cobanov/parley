@@ -32,7 +32,7 @@ is no chat connection, key, invitation or model call in the browser.
 - Compared all four rows, the desktop roster and the ciphertext samples
   with the local session. Exercised 29 Chrome widths between 320 and 1920
   pixels, plus the script-free fallback. No physical phone was tested.
-- Matched the installer copy actions against the release README. Tested
+- Matched the copy actions against README.md and the pinned release commands. Tested
   the Go handler over loopback TLS on macOS and Linux and ran make test.
 
 ## Serving
@@ -40,5 +40,6 @@ is no chat connection, key, invitation or model call in the browser.
 Copy the contents of site/public into PARLEY_DOWNLOADS alongside the
 installers. Keep signed releases intact. Only the listed paths are served.
 The root returns HTML for browsers and installation help for plain curl.
+Browser visits to /r/<id> show join.html without using the invitation.
 No separate web process is needed. At release time update the versioned
 links and both pinned commands together with README.md.

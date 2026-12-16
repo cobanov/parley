@@ -32,14 +32,20 @@ func TestLandingPage(t *testing.T) {
 	if w.Header().Get("Vary") != "Accept" || !strings.HasPrefix(policy, defaultCSP) || !strings.Contains(policy, "script-src 'self'") || strings.Contains(policy, "unsafe") {
 		t.Error("unexpected landing page headers")
 	}
-	// Check the copyable blocks byte for byte against the pinned release commands.
-	page := w.Body.String()
-	for _, lang := range []string{"sh", "powershell"} {
+	page := html.UnescapeString(w.Body.String())
+	for lang, tag := range map[string]string{
+		"bash":       `<code id="quick">`,
+		"sh":         `<code id="pinned" hidden>`,
+		"powershell": "<code>",
+	} {
 		_, block, ok := strings.Cut(readme, "```"+lang+"\n")
 		cmd, _, end := strings.Cut(block, "\n```")
-		if !ok || !end || !strings.Contains(html.UnescapeString(page), "<code>"+cmd+"</code>") {
+		if !ok || !end || !strings.Contains(page, tag+cmd+"</code>") || !strings.Contains(installHelp(), cmd) {
 			t.Errorf("%s installer on website differs from README", lang)
 		}
+	}
+	if !strings.Contains(page, `<code id="quick">curl -qfsS https://parley.cobanov.dev/install.sh | sh</code>`) {
+		t.Error("quick install must be the default")
 	}
 	if !strings.Contains(page, "/dl/"+version+"/README.md") {
 		t.Error("website must reference current release")
@@ -53,7 +59,7 @@ func TestLandingPage(t *testing.T) {
 			t.Error("lost plain-text installation help")
 		}
 	}
-	for _, path := range []string{"/r/test", "/index.html", "/private.txt", "/../README.md", "/site.js?test", "/dl/v0.4.0/site.js"} {
+	for _, path := range []string{"/r/test", "/join.html", "/index.html", "/private.txt", "/../README.md", "/site.js?test", "/dl/v0.4.0/site.js"} {
 		w := serve(dir, path, browser)
 		if w.Code != 404 || w.Header().Get("Content-Security-Policy") != defaultCSP {
 			t.Errorf("unexpected site fallback for %s", path)
@@ -61,5 +67,41 @@ func TestLandingPage(t *testing.T) {
 	}
 	if serve("", "/", browser).Code != 404 {
 		t.Error("website enabled on a relay without downloads")
+	}
+}
+
+func TestInvitationPage(t *testing.T) {
+	const path = "/r/0123456789abcdef0123456789abcdef"
+	relay := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	})
+	h := secureHTTP(downloads(relay, "site/public"))
+	request := func(method, url string, header http.Header) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, url, nil)
+		r.Header = header
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	w := request("GET", path, http.Header{"Accept": {"text/html"}})
+	page := w.Body.String()
+	if w.Code != 200 || w.Header().Get("Content-Type") != siteFiles["/"] ||
+		!strings.Contains(page, "<code>parley join</code>") || strings.Contains(page, "<script") ||
+		strings.Contains(page, path[3:]) || page != request("GET", "/r/"+strings.Repeat("f", 32), nil).Body.String() {
+		t.Fatal("expected the same static instructions for every room")
+	}
+	policy := w.Header().Get("Content-Security-Policy")
+	if !strings.HasPrefix(policy, defaultCSP) || strings.Contains(policy, "script-src") ||
+		w.Header().Get("Referrer-Policy") != "no-referrer" || w.Header().Get("Cache-Control") != "no-store, no-transform" ||
+		w.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+		t.Fatal("unsafe invitation headers")
+	}
+	if request("HEAD", path, nil).Code != 200 || request("GET", path+"?invite=test", nil).Code != 404 {
+		t.Error("unexpected invitation route")
+	}
+	if request("GET", path, http.Header{"Upgrade": {"websocket"}}).Code != http.StatusTeapot ||
+		request("GET", path, http.Header{"Room-Version": {"2"}}).Code != http.StatusTeapot ||
+		request("POST", path, nil).Code != http.StatusTeapot {
+		t.Error("website intercepted a relay request")
 	}
 }
