@@ -12,18 +12,18 @@ installed daemon, model integration or remote command execution. **Unaudited MVP
 macOS and Linux (requires curl and OpenSSL or LibreSSL)
 
 ```bash
-curl -qfsS https://parley.cobanov.dev/install.sh | sh
+curl -qfsS https://prly.chat/install.sh | sh
 ```
 
 Windows PowerShell
 
 ```powershell
-irm https://parley.cobanov.dev/install.ps1 | iex
+irm https://prly.chat/install.ps1 | iex
 ```
 
 Quick install trusts this site to supply the script. The script verifies the
 app's signature and SHA-256 digest. To verify the installer itself before
-running it, get the v0.5.0 hash from an independent trusted source and
+running it, get the v0.5.1 hash from an independent trusted source and
 compare it with the one in the command for your platform below.
 
 macOS and Linux with installer verification
@@ -33,8 +33,8 @@ macOS and Linux with installer verification
   set -eu
   f=$(mktemp)
   trap 'rm -f "$f"' EXIT
-  curl -qfsS --max-time 30 --max-filesize 32768 https://parley.cobanov.dev/dl/v0.5.0/install.sh -o "$f"
-  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = adb8f7ed2e2c3fea8e67296a09cf919bf9a85fe7bb932a876d7e3d6b6d47bb3c || exit 1
+  curl -qfsS --max-time 30 --max-filesize 32768 https://prly.chat/dl/v0.5.1/install.sh -o "$f"
+  test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = 46286dafeb0d90405af189702b94e50927a97ddf61572bd917148aee524f4288 || exit 1
   sh "$f"
 )
 ```
@@ -44,8 +44,8 @@ Windows PowerShell with installer verification
 ```powershell
 $f = [IO.Path]::GetTempFileName()
 try {
-  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://parley.cobanov.dev/dl/v0.5.0/install.ps1 -OutFile $f
-  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '41b24dc8937c3eb171fd64cb5665b5540bc9042e7f4b345aa039745e240c5f41') { throw 'Wrong installer' }
+  Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://prly.chat/dl/v0.5.1/install.ps1 -OutFile $f
+  if ((Get-FileHash $f -Algorithm SHA256).Hash -ne 'fa8de9521b749b9b9dd47cdf3d3c4f55c47dbee42af7a6f58bee283066c944b5') { throw 'Wrong installer' }
   & ([scriptblock]::Create([IO.File]::ReadAllText($f)))
 } finally { [IO.File]::Delete($f) }
 ```
@@ -83,7 +83,7 @@ parley c Mert      # or create as Mert
 parley j Fethi     # join as Fethi on the other computer
 ```
 
-1. Create a room. The default relay is `parley.cobanov.dev`.
+1. Create a room. The default relay is `prly.chat`.
 2. Press **Ctrl+Y** to copy the hidden invitation and share it privately.
    Each link works once for five minutes. Copying again after use or expiry
    creates a fresh one. **Ctrl+N** replaces it without showing it.
@@ -192,7 +192,7 @@ rooms. Restrict network access and avoid logging request headers.
 Serving installers is optional. The publisher runs `make site` on the signing
 Mac and sets `PARLEY_DOWNLOADS` to
 the absolute path of the generated `bin/site` tree on the standalone server.
-Keep each published version immutable. The two installers target parley.cobanov.dev.
+Keep each published version immutable. The two installers target prly.chat.
 
 ## Limits
 

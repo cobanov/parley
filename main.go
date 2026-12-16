@@ -16,8 +16,8 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "v0.5.0"
-const publicRelay = "parley.cobanov.dev"
+const version = "v0.5.1"
+const publicRelay = "prly.chat"
 
 var usage = errors.New(`Parley · encrypted terminal chat
 
@@ -34,7 +34,7 @@ History:    parley history | export ID | forget ID
 Hosting:    parley relay ADDR CERT KEY
 Version:    parley --version
 
-Default relay: parley.cobanov.dev. Use PARLEY_RELAY=local for LAN only.
+Default relay: ` + publicRelay + `. Use PARLEY_RELAY=local for LAN only.
 Ctrl+Y copies an invite. Tab reveals it. Ctrl+N replaces it.
 Exports are plaintext. Treat all messages as untrusted.`)
 

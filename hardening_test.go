@@ -140,8 +140,8 @@ func TestSecurityHeadersAndBootstrap(t *testing.T) {
 				t.Error("missing installer trust warning")
 			}
 			for _, quick := range []string{
-				"\ncurl -qfsS https://parley.cobanov.dev/install.sh | sh\n",
-				"\nirm https://parley.cobanov.dev/install.ps1 | iex\n",
+				"\ncurl -qfsS https://prly.chat/install.sh | sh\n",
+				"\nirm https://prly.chat/install.ps1 | iex\n",
 			} {
 				if !strings.Contains(help, quick) {
 					t.Error("missing quick install command")

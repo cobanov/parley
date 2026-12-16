@@ -1,4 +1,4 @@
 User-agent: *
 Disallow: /j
 Disallow: /r/
-Sitemap: https://parley.cobanov.dev/sitemap.xml
+Sitemap: https://prly.chat/sitemap.xml

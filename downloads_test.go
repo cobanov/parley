@@ -12,7 +12,7 @@ import (
 func TestHostedDefaultAndAliases(t *testing.T) {
 	i, err := hostRoom(context.Background(), "", "")
 	must(t, err)
-	if i.host != "parley.cobanov.dev" || i.pin != "" {
+	if i.host != "prly.chat" || i.pin != "" {
 		t.Fatal("expected public relay")
 	}
 	for arg, want := range map[string]string{"c": "create", "j": "join", "r": "read", "s": "send", "w": "watch", "join": "join", "hello": "hello"} {

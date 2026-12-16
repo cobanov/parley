@@ -2,8 +2,8 @@
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $version = 'v0.5.0'
-    $url = "https://parley.cobanov.dev/dl/$version"
+    $version = 'v0.5.1'
+    $url = "https://prly.chat/dl/$version"
     $cpu = $env:PROCESSOR_ARCHITEW6432
     if (!$cpu) { $cpu = $env:PROCESSOR_ARCHITECTURE }
     switch ($cpu) {
