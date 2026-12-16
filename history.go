@@ -243,9 +243,13 @@ func markdown(id string, events []event) []byte {
 			date = d
 			fmt.Fprintf(&b, "\n%s\n", d)
 		}
+		msg := e.message()
 		label := escapeMarkdown(e.Name) + tags.suffix(e.Name, e.Key, e.Agent)
+		if msg.AgentName != "" {
+			label = escapeMarkdown(msg.AgentName) + " · " + label
+		}
 		fmt.Fprintf(&b, "\n## %s · %s · %s\n\n", label, t.Format(time.TimeOnly), short(e.Key))
-		for _, line := range strings.Split(redactLinks(e.Text), "\n") {
+		for _, line := range strings.Split(redactLinks(msg.Text), "\n") {
 			fmt.Fprintln(&b, "> "+escapeMarkdown(line))
 		}
 	}

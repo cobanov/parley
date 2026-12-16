@@ -138,7 +138,7 @@ func (s *session) serveTranscript(w http.ResponseWriter, r *http.Request) {
 			if noEcho && e.Agent && e.Key == s.c.key {
 				continue
 			}
-			if err := enc.Encode(e); err != nil {
+			if err := enc.Encode(e.message()); err != nil {
 				return err
 			}
 		}

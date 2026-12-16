@@ -3,13 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 )
 
 type participant struct {
 	key, name string
-	agent     bool
+	agents    []string
 	seen      time.Time
 }
 
@@ -66,7 +67,7 @@ func (s *session) state(status string) {
 
 func openRoom(ctx context.Context, dir string, i invite, name string, create bool) (*session, error) {
 	if !validName(name) {
-		return nil, errors.New("PARLEY_NAME must be 1–16 letters, digits, dots, dashes or underscores, starting with a letter or digit")
+		return nil, badName
 	}
 	if !create {
 		i.owner = nil
@@ -234,8 +235,18 @@ func (s *session) record(e event) error {
 	if e.Kind == "bye" {
 		delete(s.people, e.Key)
 	} else {
-		hasAgent := s.people[e.Key].agent || e.Agent
-		s.people[e.Key] = participant{e.Key, e.Name, hasAgent, time.Now()}
+		agents := s.people[e.Key].agents
+		if e.Agent {
+			name := e.message().AgentName
+			if !slices.Contains(agents, name) {
+				// Keep the sidebar bounded even if a peer changes names on every send.
+				if len(agents) == 16 {
+					agents = agents[1:]
+				}
+				agents = append(agents, name)
+			}
+		}
+		s.people[e.Key] = participant{e.Key, e.Name, agents, time.Now()}
 	}
 	if e.Kind == "chat" {
 		s.events = append(s.events, e)

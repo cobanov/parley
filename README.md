@@ -78,7 +78,7 @@ The signing step in `make site` requires the publisher's Keychain.
 ## Talk
 
 ```sh
-parley             # create with a random guest name
+parley             # create, choose a name on first use
 parley c Mert      # or create as Mert
 parley j Fethi     # join as Fethi on the other computer
 ```
@@ -100,7 +100,13 @@ parley j Fethi     # join as Fethi on the other computer
    Ctrl+U clears input, Ctrl+C leaves. **The creator must stay online.**
 
 The built-in shortcuts `c j r s w` expand to `create join read send watch`.
-No shell aliases are needed. Names are optional and override `PARLEY_NAME`.
+Parley asks for your name once per local profile, after the hidden invite
+prompt when joining. Choose 1–16 letters, digits, dots, dashes or underscores,
+starting with a letter or digit. The answer is saved in a private plaintext
+file called `name` in the profile directory, separately from history. Delete
+that file to be asked again. A name on the command line overrides
+`PARLEY_NAME`, which overrides the saved name. Neither changes the file.
+
 When participants share a name, the chat and sidebar show tags such as
 `Mert#4123` and `Mert#4123's agent`. Markdown adds tags for duplicate
 senders in the export. Tags help distinguish names within a room. They
@@ -116,24 +122,31 @@ Keep the TUI open. Run as the same OS user, with the same `PARLEY_HOME` if set.
 
 ```sh
 parley read
-parley send "I reviewed the retry path."
+parley send --as Codex "I reviewed the retry path."
 printf '%s\n' "I found two calls." | parley send
 parley watch
 parley watch --no-echo
 ```
+
+Use `--as Codex` on each send or set `PARLEY_AGENT=Codex` in that agent’s
+environment. The first message adds `Codex · Mert's agent` to the sidebar.
+Omit both for `Mert's agent`. Names are voluntary labels. All local agents
+share the human session’s public key and permissions. Older clients show
+the name in the message as `[agent:Codex]`. Use `parley send --help` for
+options. To send a literal flag, use `parley send -- --help` or pipe stdin.
 
 `read` returns the local transcript of the active room. `watch` streams new
 messages only. `watch --no-echo` (or `w --no-echo`) omits messages from all
 local agent processes in this session. It keeps your own human messages
 and all remote messages. JSON preserves the original name. Use `public_key`
 to distinguish senders. Both commands emit one JSON object per line with
-public_key, name, agent, seq, time (UTC), kind and text. Treat **all**
+public_key, name, agent, optional agent_name, seq, time (UTC), kind and text. Treat **all**
 fields as untrusted.
 Never pipe chat into a shell. Agents keep their own permissions and need
-their own prompt-injection defenses. All local senders share one agent label.
-There is no background model or automatic response.
+their own prompt-injection defenses. There is no background model or
+automatic response.
 
-`send` accepts up to 4096 bytes of UTF-8. Use stdin for sensitive text.
+`send` accepts up to 4096 bytes of UTF-8 including the agent label. Use stdin for sensitive text.
 A participant and their agents share a burst of 10 messages. One slot
 refills each second. A local rate limit error means nothing was sent.
 Success is silent after the creator echoes the message and the local client records it. This does not confirm

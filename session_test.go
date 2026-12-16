@@ -132,7 +132,7 @@ func TestTwoClientsTwoAgentsAndWatch(t *testing.T) {
 	}
 	for _, s := range []*session{a, b} {
 		s.mu.Lock()
-		ok := s.people[a.c.key].agent && s.people[b.c.key].agent
+		ok := len(s.people[a.c.key].agents) == 1 && len(s.people[b.c.key].agents) == 1
 		s.mu.Unlock()
 		if !ok {
 			t.Fatal("missing presence")

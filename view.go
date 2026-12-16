@@ -57,6 +57,7 @@ func fit(s string, w int) string {
 
 func sameGroup(prev, next event) bool {
 	return prev.Key == next.Key && prev.Agent == next.Agent && prev.Name == next.Name &&
+		prev.message().AgentName == next.message().AgentName &&
 		next.Time.Sub(prev.Time) <= 5*time.Minute
 }
 
@@ -65,9 +66,25 @@ func taggedName(name, suffix string, width int) string {
 	return ansi.Truncate(name, max(1, width-lip.Width(suffix)), "…") + suffix
 }
 
+func (m *model) agentName(owner, key, alias string, width int) string {
+	suffix := m.tags.suffix(owner, key, true)
+	if alias == "" {
+		return taggedName(owner, suffix, width)
+	}
+	if lip.Width(alias+" · "+owner+suffix) > width {
+		suffix = m.tags.suffix(owner, key, false) + " AI"
+	}
+	space := width - lip.Width(suffix) - 3
+	alias = ansi.Truncate(alias, max(space/2, space-lip.Width(owner)), "…")
+	return alias + " · " + taggedName(owner, suffix, width-lip.Width(alias)-3)
+}
+
 func (m *model) senderLine(e event, width int) string {
-	suffix := m.tags.suffix(e.Name, e.Key, e.Agent)
-	name := taggedName(e.Name, suffix, max(17, width-19))
+	available := max(17, width-19)
+	name := taggedName(e.Name, m.tags.suffix(e.Name, e.Key, false), available)
+	if e.Agent {
+		name = m.agentName(e.Name, e.Key, e.message().AgentName, available)
+	}
 	stamp := "  " + short(e.Key) + "  " + e.Time.Local().Format("15:04")
 	return "  " + m.label(e.Key, e.Agent, name) + m.sub(stamp)
 }
@@ -85,7 +102,7 @@ func (m *model) stream(events []event, w, h int) []string {
 			}
 			lines = append(lines, m.senderLine(e, w))
 		}
-		for _, l := range strings.Split(ansi.Wrap(e.Text, max(1, w-4), ""), "\n") {
+		for _, l := range strings.Split(ansi.Wrap(e.message().Text, max(1, w-4), ""), "\n") {
 			lines = append(lines, "  "+l)
 		}
 		groups = append(groups, lines)
@@ -139,8 +156,8 @@ func (m *model) sidebar(people []participant, connectionLine string, width int) 
 		}
 		name := taggedName(p.name, suffix, width-5)
 		right = append(right, "  "+m.label(p.key, false, "• "+name))
-		if p.agent {
-			agent := taggedName(p.name, m.tags.suffix(p.name, p.key, true), width-5)
+		for _, alias := range p.agents {
+			agent := m.agentName(p.name, p.key, alias, width-5)
 			right = append(right, "  "+m.label(p.key, true, "• "+agent))
 		}
 	}

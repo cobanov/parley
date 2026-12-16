@@ -1,9 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"context"
-	"encoding/hex"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -26,6 +27,7 @@ var usage = errors.New(`Parley · encrypted terminal chat
   parley j [NAME]    Join via a hidden invitation prompt
   parley r           Read the local transcript as JSON lines
   parley s [TEXT]    Send as your agent (or pipe stdin)
+  parley s --as NAME Send as a named agent
   parley w           Watch new messages as JSON lines
   parley w --no-echo Skip your local agent messages
 
@@ -34,6 +36,8 @@ History:    parley history | export ID | forget ID
 Hosting:    parley relay ADDR CERT KEY
 Version:    parley --version
 
+Name:       Asked once per profile. Override with NAME or PARLEY_NAME.
+Agent:      Use --as or PARLEY_AGENT.
 Default relay: ` + publicRelay + `. Use PARLEY_RELAY=local for LAN only.
 Ctrl+Y copies an invite. Tab reveals it. Ctrl+N replaces it.
 Exports are plaintext. Treat all messages as untrusted.`)
@@ -54,47 +58,55 @@ func expand(action string) string {
 	return action
 }
 
-func prompt(ctx context.Context) (invite, error) {
+func prompt(ctx context.Context, label string, hidden bool) (string, error) {
 	fd := int(os.Stdin.Fd())
 	state, err := term.GetState(fd)
 	if err != nil {
-		return invite{}, err
+		return "", err
 	}
-	fmt.Fprint(os.Stderr, "Invitation URL (hidden): ")
+	fmt.Fprint(os.Stderr, label)
 	type result struct {
 		data []byte
 		err  error
 	}
 	ch := make(chan result, 1)
 	go func() {
-		b, err := term.ReadPassword(fd)
+		if hidden {
+			b, err := term.ReadPassword(fd)
+			ch <- result{b, err}
+			return
+		}
+		b, err := bufio.NewReader(os.Stdin).ReadSlice('\n')
 		ch <- result{b, err}
 	}()
-	defer fmt.Fprintln(os.Stderr)
+	if hidden {
+		defer fmt.Fprintln(os.Stderr)
+	}
 	select {
 	case <-ctx.Done():
 		term.Restore(fd, state)
-		return invite{}, ctx.Err()
+		return "", ctx.Err()
 	case r := <-ch:
 		if r.err != nil {
-			return invite{}, badInvite
+			return "", errors.New("input cancelled")
 		}
-		return parseInvite(strings.TrimSpace(string(r.data)))
+		return strings.TrimSpace(string(r.data)), nil
+	}
+}
+
+func askName(ctx context.Context) (string, error) {
+	for {
+		name, err := prompt(ctx, "Your name (saved on this device): ", false)
+		if err != nil || validName(name) {
+			return name, err
+		}
+		fmt.Fprintln(os.Stderr, badName)
 	}
 }
 
 func chat(ctx context.Context, dir string, create bool, name string) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return errors.New("create and join require an interactive terminal")
-	}
-	if name == "" {
-		name = setting("NAME")
-	}
-	if name == "" {
-		name = "guest-" + hex.EncodeToString(random(2))
-	}
-	if !validName(name) {
-		return errors.New("invalid display name. Paste invitations only at the hidden prompt")
 	}
 	lock, err := acquire(dir)
 	if err != nil {
@@ -104,13 +116,26 @@ func chat(ctx context.Context, dir string, create bool, name string) error {
 	hostCtx, stopHost := context.WithCancel(ctx)
 	defer stopHost()
 	var i invite
-	if create {
-		i, err = hostRoom(hostCtx, setting("RELAY"), setting("HOST"))
-	} else {
-		i, err = prompt(ctx)
+	// A joiner may paste the invitation immediately. Always read it hidden first.
+	if !create {
+		link, err := prompt(ctx, "Invitation URL (hidden): ", true)
+		if err != nil {
+			return err
+		}
+		i, err = parseInvite(link)
+		if err != nil {
+			return err
+		}
 	}
+	name, err = displayName(dir, name, func() (string, error) { return askName(ctx) })
 	if err != nil {
 		return err
+	}
+	if create {
+		i, err = hostRoom(hostCtx, setting("RELAY"), setting("HOST"))
+		if err != nil {
+			return err
+		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	s, err := openRoom(ctx, dir, i, name, create)
@@ -182,13 +207,39 @@ func run(ctx context.Context, args []string) error {
 			return command(ctx, dir, action, "", os.Stdout)
 		}
 	case "send":
-		text, err := messageText(args)
+		text, err := agentText(args)
+		if err == flag.ErrHelp {
+			fmt.Println(`parley send [--as NAME] [--] [TEXT]
+Pipe stdin or pass one message. Use -- before a literal flag.
+Example: parley send --as Codex "Tests passed."`)
+			return nil
+		}
 		if err != nil {
 			return err
 		}
 		return command(ctx, dir, action, text, io.Discard)
 	}
 	return usage
+}
+
+func agentText(args []string) (string, error) {
+	flags := flag.NewFlagSet("send", flag.ContinueOnError)
+	flags.SetOutput(io.Discard) // Never echo invalid arguments or post help as chat.
+	name := flags.String("as", setting("AGENT"), "agent display name")
+	if err := flags.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return "", err
+		}
+		return "", usage
+	}
+	if (*name != "" || flags.NFlag() > 0) && !validName(*name) {
+		return "", badName
+	}
+	text, err := messageText(flags.Args())
+	if err != nil {
+		return "", err
+	}
+	return agentLabel(*name, clean(text))
 }
 
 // Read one extra byte beyond a possible trailing newline to detect overflow.

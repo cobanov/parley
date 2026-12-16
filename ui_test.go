@@ -13,7 +13,7 @@ import (
 func TestTerminal(t *testing.T) {
 	i := invitation(t)
 	a, b := newCodec(i, "Mert"), newCodec(i, "Fethi")
-	s := &session{c: a, hub: newCoordinator(a), status: "Connected", people: map[string]participant{a.key: {a.key, a.name, true, time.Now()}, b.key: {b.key, b.name, true, time.Now()}}}
+	s := &session{c: a, hub: newCoordinator(a), status: "Connected", people: map[string]participant{a.key: {a.key, a.name, []string{""}, time.Now()}, b.key: {b.key, b.name, []string{""}, time.Now()}}}
 	for n, c := range []*codec{a, a, b, a} {
 		e := event{c.key, c.name, n >= 2, uint64(n + 1), time.Now(), "chat", "Merhaba 世界 🌍"}
 		s.events = append(s.events, e)
@@ -115,7 +115,7 @@ func TestNamesakeLabels(t *testing.T) {
 	}
 	c := newCodec(invitation(t), "Fethi")
 	s := &session{c: c, status: "Connected", people: map[string]participant{
-		a: {a, "Mert", true, time.Now()}, b: {b, "Mert", true, time.Now()},
+		a: {a, "Mert", []string{""}, time.Now()}, b: {b, "Mert", []string{""}, time.Now()},
 	}}
 	s.events = []event{{Key: a, Name: "Mert", Text: "hello"}, {Key: b, Name: "Mert", Agent: true, Text: "hi"}}
 	m := &model{s: s, w: 88, h: 20, colors: map[string]int{}}

@@ -91,6 +91,38 @@ func setting(name string) string {
 	return os.Getenv("ROOM_" + name)
 }
 
+var badName = errors.New("use 1–16 letters, digits, dots, dashes or underscores, starting with a letter or digit")
+
+// Only the answer to the prompt becomes a default. Explicit overrides stay local
+// to this invocation. The active room lock serializes first use of the profile.
+func displayName(dir, name string, ask func() (string, error)) (string, error) {
+	if name == "" {
+		name = setting("NAME")
+	}
+	path := filepath.Join(dir, "name")
+	if name == "" {
+		b, err := readPrivate(path, 64) // 16 UTF-8 runes at most.
+		if os.IsNotExist(err) {
+			name, err = ask()
+			if err != nil {
+				return "", err
+			}
+			if !validName(name) {
+				return "", badName
+			}
+			return name, writePrivate(path, []byte(name))
+		}
+		if err != nil {
+			return "", err
+		}
+		name = string(b)
+	}
+	if !validName(name) {
+		return "", badName
+	}
+	return name, nil
+}
+
 // The vault account includes the absolute directory. Reuse existing profiles
 // in place so an upgrade never needs to copy, rename or expose a history key.
 func profilePath(parent string) string {

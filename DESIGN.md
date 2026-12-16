@@ -128,6 +128,15 @@ their keys differ. Four-digit tags derive from the public key and are only
 display hints. The CLI keeps the signed name and key. Filtered watch skips
 local agent events at the output step, after delivery and storage.
 
+The prompted display name is stored locally in the private profile file
+`name`. An explicit name or environment override leaves it untouched.
+A named agent sends a visible `[agent:Codex] ` prefix in the signed,
+encrypted v2 chat body. Older clients display it literally. New clients
+derive `agent_name` only for agent messages after verification and keep
+the signed owner's name and key. New senders escape literal agent prefixes
+with `[agent:] `. Older agent messages with a matching prefix can also display
+as named messages. Labels grant no access or authority.
+
 ## Security review · v0.3.2
 
 The [security and hardening checklist](https://github.com/addyosmani/agent-skills/blob/main/skills/security-and-hardening/SKILL.md)
