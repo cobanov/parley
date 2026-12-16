@@ -15,10 +15,16 @@ macOS and Linux (requires curl and OpenSSL or LibreSSL)
 curl -qfsS https://parley.cobanov.dev/install.sh | sh
 ```
 
+Windows PowerShell
+
+```powershell
+irm https://parley.cobanov.dev/install.ps1 | iex
+```
+
 Quick install trusts this site to supply the script. The script verifies the
 app's signature and SHA-256 digest. To verify the installer itself before
 running it, get the v0.4.0 hash from an independent trusted source and
-compare it with the one in the command below.
+compare it with the one in the command for your platform below.
 
 macOS and Linux with installer verification
 

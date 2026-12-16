@@ -33,19 +33,20 @@ func TestLandingPage(t *testing.T) {
 		t.Error("unexpected landing page headers")
 	}
 	page := html.UnescapeString(w.Body.String())
-	for lang, tag := range map[string]string{
-		"bash":       `<code id="quick">`,
-		"sh":         `<code id="pinned" hidden>`,
-		"powershell": "<code>",
+	// Check both commands for each platform, including their default visibility.
+	guide := readme
+	for _, block := range []struct{ lang, tag string }{
+		{"bash", `<code class="quick">`},
+		{"powershell", `<code class="quick">`},
+		{"sh", `<code class="pinned" hidden>`},
+		{"powershell", `<code class="pinned" hidden>`},
 	} {
-		_, block, ok := strings.Cut(readme, "```"+lang+"\n")
-		cmd, _, end := strings.Cut(block, "\n```")
-		if !ok || !end || !strings.Contains(page, tag+cmd+"</code>") || !strings.Contains(installHelp(), cmd) {
-			t.Errorf("%s installer on website differs from README", lang)
+		_, body, ok := strings.Cut(guide, "```"+block.lang+"\n")
+		cmd, rest, end := strings.Cut(body, "\n```")
+		if !ok || !end || !strings.Contains(page, block.tag+cmd+"</code>") || !strings.Contains(installHelp(), cmd) {
+			t.Errorf("%s installer on website differs from README", block.lang)
 		}
-	}
-	if !strings.Contains(page, `<code id="quick">curl -qfsS https://parley.cobanov.dev/install.sh | sh</code>`) {
-		t.Error("quick install must be the default")
+		guide = rest
 	}
 	if !strings.Contains(page, "/dl/"+version+"/README.md") {
 		t.Error("website must reference current release")

@@ -33,11 +33,12 @@ const statusLine = dialog.querySelector('[role=status]')
 const platforms = dialog.querySelectorAll('.platforms button')
 const verify = document.querySelector('#verify')
 function updateCommand() {
-  const quick = !document.querySelector('#unix').hidden && !verify.checked
-  document.querySelector('#quick').hidden = !quick
-  document.querySelector('#pinned').hidden = quick
-  document.querySelector('#trust').hidden = !quick
-  document.querySelector('#hash-note').hidden = quick
+  const mode = verify.checked ? 'pinned' : 'quick'
+  for (const code of dialog.querySelectorAll('pre code')) {
+    code.hidden = !code.classList.contains(mode)
+  }
+  document.querySelector('#trust').hidden = verify.checked
+  document.querySelector('#hash-note').hidden = !verify.checked
   statusLine.textContent = ''
 }
 verify.onchange = updateCommand

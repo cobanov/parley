@@ -172,7 +172,7 @@ body:has(dialog[open]) { overflow: hidden }
 dialog p, dialog label { font-size: 14px }
 dialog label { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; cursor: pointer }
 #verify { accent-color: var(--accent) }
-#quick { white-space: pre-wrap; overflow-wrap: anywhere }
+.quick { white-space: pre-wrap; overflow-wrap: anywhere }
 #trust { margin: 0 0 16px }
 pre { padding: 16px; background: var(--panel); border-radius: 0; font-size: 13px; overflow: auto; margin: 16px 0; tab-size: 2 }
 .notice { margin-top: 20px; color: var(--muted); font-size: 13px }

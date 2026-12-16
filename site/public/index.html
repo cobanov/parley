@@ -124,7 +124,7 @@ CTQE24uCBomxLEp9JtuTjjkUk_Ld…</pre>
     </div>
     <div id="unix">
       <p>Run in your terminal with curl and OpenSSL.</p>
-      <pre tabindex="0"><code id="quick">curl -qfsS https://parley.cobanov.dev/install.sh | sh</code><code id="pinned" hidden>(
+      <pre tabindex="0"><code class="quick">curl -qfsS https://parley.cobanov.dev/install.sh | sh</code><code class="pinned" hidden>(
   set -eu
   f=$(mktemp)
   trap 'rm -f "$f"' EXIT
@@ -132,18 +132,18 @@ CTQE24uCBomxLEp9JtuTjjkUk_Ld…</pre>
   test "$(openssl dgst -sha256 "$f" | awk '{print $NF}')" = 1dc8d17e45581af59cd233e11e6dbc74c27dd9f06adebf76e9dae5eccf0e06b1 || exit 1
   sh "$f"
 )</code></pre>
-      <label><input id="verify" type="checkbox"> Verify installer SHA-256 before running</label>
-      <p class="notice" id="trust">Quick install trusts this site to provide the installer. The installer checks the app’s signature.</p>
     </div>
     <div id="windows" hidden>
       <p>Run in PowerShell.</p>
-      <pre tabindex="0"><code>$f = [IO.Path]::GetTempFileName()
+      <pre tabindex="0"><code class="quick">irm https://parley.cobanov.dev/install.ps1 | iex</code><code class="pinned" hidden>$f = [IO.Path]::GetTempFileName()
 try {
   Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 https://parley.cobanov.dev/dl/v0.4.0/install.ps1 -OutFile $f
   if ((Get-FileHash $f -Algorithm SHA256).Hash -ne '4f89d5357f61d31651775f6d0976fb031e7b7a3841aa8859be2820b1cbd7f443') { throw 'Wrong installer' }
   &amp; ([scriptblock]::Create([IO.File]::ReadAllText($f)))
 } finally { [IO.File]::Delete($f) }</code></pre>
     </div>
+    <label><input id="verify" type="checkbox"> Verify installer SHA-256 before running</label>
+    <p class="notice" id="trust">Quick install trusts this site to provide the installer. The installer checks the app’s signature.</p>
     <button class="primary" id="copy">Copy command</button>
     <span role="status"></span>
     <p class="notice" id="hash-note" hidden>Compare the installer hash with a separately trusted copy of the v0.4.0 README. <a href="/dl/v0.4.0/DESIGN.md">Verification details ↗</a></p>
